@@ -1,8 +1,11 @@
 # iPhone-App bauen und zu TestFlight hochladen. Anleitung: IPHONE.md, Weg B.
-# - Bei jedem Push auf main: nur die Tests, auf Linux (kostet fast keine Minuten).
-# - Von Hand (Actions › iPhone-App › Run workflow): auf einem Mac bauen, signieren, zu TestFlight hochladen.
+# Zurzeit nicht im Einsatz: Die Kundin nutzt die Web-App (WEBAPP.md). Läuft darum nur von Hand:
+# - Actions › iPhone-App › Run workflow: auf einem Mac bauen, signieren, zu TestFlight hochladen.
 #   Ohne Haken bei „Zu TestFlight hochladen“ wird nur ohne Signatur gebaut (prüft, ob alles kompiliert).
-# - Alle zwei Monate automatisch hochladen, damit der TestFlight-Build nie abläuft (läuft sonst nach 90 Tagen ab).
+# Mit TestFlight im Einsatz diese zwei Zeilen unter „on:“ wieder einfügen, damit alle zwei Monate ein frischer Build
+# hochgeladen wird (ein TestFlight-Build läuft nach 90 Tagen ab):
+#   schedule:
+#     - cron: '0 5 1 */2 *'
 # Mac-Minuten zählen im Gratis-Kontingent von GitHub ein Mehrfaches, darum läuft der Mac nur bei Bedarf.
 name: iPhone-App
 
@@ -13,11 +16,6 @@ on:
         description: Zu TestFlight hochladen
         type: boolean
         default: true
-  push:
-    branches: [main]
-    paths: ['www/**', 'ios/**', 'test/**', 'package.json', 'package-lock.json', 'capacitor.config.json', '.github/workflows/iphone.yml']
-  schedule:
-    - cron: '0 5 1 */2 *'
 
 concurrency:
   group: iphone-${{ github.ref }}

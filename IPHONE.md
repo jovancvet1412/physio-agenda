@@ -1,5 +1,7 @@
 # Physio-Agenda aufs iPhone bringen
 
+> **Zurzeit nicht im Einsatz.** Die App läuft als kostenlose Web-App, siehe [WEBAPP.md](WEBAPP.md). Diese Anleitung ist für später, falls sie doch eine echte App mit TestFlight werden soll (rund 100 Franken pro Jahr für das Apple Developer Program).
+
 Die App ist ein Capacitor-Projekt: Die Oberfläche in `www/` läuft auf dem iPhone in einer echten App mit eigenem Symbol. Es gibt keinen Server und keinen App-Store-Eintrag. Installiert wird über **TestFlight**, Apples App zum Verteilen von Apps an bestimmte Personen.
 
 ## Was es dafür braucht
@@ -78,7 +80,7 @@ Danach:
 
 - **Actions › iPhone-App › Run workflow** (Haken bei **Zu TestFlight hochladen** gesetzt): baut, signiert und lädt hoch. Nach etwa 15 Minuten Bauzeit und 10 bis 30 Minuten Verarbeitung ist der Build in TestFlight. Weiter wie bei Weg A, Schritte 9 und 10.
 - Ein neuer Stand: Änderungen auf `main` pushen (dabei laufen nur die Tests), dann wieder **Run workflow**. Die Build-Nummer zählt der Workflow selbst hoch.
-- Alle zwei Monate lädt er von selbst einen frischen Build hoch, damit der TestFlight-Build nicht nach 90 Tagen abläuft.
+- Damit der TestFlight-Build nicht nach 90 Tagen abläuft, soll der Workflow alle zwei Monate von selbst einen frischen Build hochladen. Dafür in `.github/workflows/iphone.yml` die zwei `schedule`-Zeilen wieder einfügen. Wie das geht, steht oben in der Datei.
 
 Beim Signieren legt Xcode in deinem Apple-Konto bei Bedarf Zertifikate „Created via API“ an. Das ist normal.
 

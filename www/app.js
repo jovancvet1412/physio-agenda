@@ -88,11 +88,13 @@ let toastT;
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2800); }
 function openSheet(title, html){ $('#stitle').textContent = title; $('#sbody').innerHTML = html; $('#sheet').classList.remove('hidden'); $('#sbody').scrollTop = 0; document.body.style.overflow = 'hidden'; }
 function closeSheet(){ $('#sheet').classList.add('hidden'); document.body.style.overflow = ''; D = null; }
-/* Datei weitergeben: im Browser herunterladen, auf dem iPhone das Teilen-Menü öffnen. true = erledigt, false = abgebrochen. */
+/* Datei weitergeben: auf iPhone und iPad das Teilen-Menü öffnen, sonst herunterladen. true = erledigt, false = abgebrochen. */
 async function download(name, text, type){
   if(Nativ.aktiv){
     try{ return await Nativ.teilen(name, text); }catch(e){ toast('Die Datei konnte nicht erstellt werden.'); return false; }
   }
+  const geteilt = await Web.teilen(name, text, type);   // ruft navigator.share noch im Tipp auf
+  if(geteilt !== null) return geteilt;
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   return true;
@@ -153,6 +155,7 @@ function terminChip(tm){
 function viewAgenda(){
   const mo = U.woche, t = today();
   let h = '';
+  if(!Nativ.aktiv && Web.ios && !Web.homescreen) h += `<div class="card" style="border-color:var(--acc)"><b>Als App auf den Home-Bildschirm</b><p class="small mut" style="margin:6px 0 0">Tippe in Safari auf <b>Teilen</b> (bei neueren iPhones zuerst auf <b>⋯</b>) und dann auf <b>Zum Home-Bildschirm</b>. Öffne die App danach immer über das neue Symbol: So läuft sie auch ohne Internet. Safari und das Symbol haben getrennte Daten.</p></div>`;
   if(!S.termine.length && !S.kundinnen.length) h += `<div class="card"><b>Willkommen!</b><p class="mut" style="margin:6px 0 0">Mit <b>+</b> trägst du einen Termin ein. Neue Pferde und Kundinnen legt die App dabei gleich mit an. Wenn du zuerst sehen möchtest, wie alles zusammenspielt, lade die Beispieldaten.</p><div class="btns"><button class="btn primary" data-act="demo">Beispieldaten ansehen</button></div></div>`;
   h += `<div class="weekbar"><button data-act="wk" data-n="-7" aria-label="Woche zurück">‹</button><div class="t"><b>Woche ${isoWeek(mo)}</b><span>${dm(mo)} – ${dmy(addDays(mo, 6))}</span></div><button data-act="wk" data-n="7" aria-label="Woche vor">›</button></div>`;
   if(mo !== monday(t)) h += `<div style="text-align:center;margin:-4px 0 10px"><button class="btn small" data-act="heute">Zur aktuellen Woche</button></div>`;
@@ -431,7 +434,7 @@ function einstForm(){
     <h2>Gemerkte Regeln</h2>${regeln.length ? `<div class="card list">${regeln.map(r => `<div class="row"><div class="grow"><div>${esc(r.k)}</div><div class="small mut">${esc(r.l)}</div></div><button class="btn small" data-act="rdel" data-typ="${r.typ}" data-k="${esc(r.k)}">Entfernen</button></div>`).join('')}</div>` : '<p class="small mut">Noch keine. Sie entstehen, wenn du im Konto „merken“ angekreuzt lässt.</p>'}
     <h2>Sicherung</h2><p class="small mut" style="margin:0 4px">${Nativ.aktiv
       ? 'Die App legt jeden Tag eine Kopie ab: Dateien › Auf meinem iPhone › Physio-Agenda › Sicherungen (die letzten 30 Tage, im iCloud-Backup des iPhones enthalten). Falls das iPhone verloren geht, hilft nur eine Sicherung ausserhalb: Tippe auf „Sicherung speichern“ und wähle „In Dateien sichern“ › iCloud Drive.'
-      : 'Die Daten liegen nur auf diesem Gerät. Speichere regelmässig eine Sicherung, z.B. in iCloud Drive.'}${S.sicherung ? ` Letzte Sicherung: ${dmy(S.sicherung)}.` : ''}</p>
+      : `Die Daten liegen nur auf diesem Gerät, in dieser App. Wird sie gelöscht, sind die Daten weg. Speichere darum regelmässig eine Sicherung${Web.ios ? ': „Sicherung speichern“ und dann „In Dateien sichern“ › iCloud Drive.' : ', z.B. in iCloud Drive.'}`}${S.sicherung ? ` Letzte Sicherung: ${dmy(S.sicherung)}.` : ''}</p>
     <div class="btns"><button class="btn" data-act="backup">Sicherung speichern</button><button class="btn" data-act="restore">Sicherung laden</button></div>
     <h2>Daten</h2><div class="btns"><button class="btn" data-act="demo">Beispieldaten laden</button><button class="btn danger" data-act="wipe">Alle Daten löschen</button></div>`;
 }
@@ -689,4 +692,12 @@ if(Nativ.aktiv){
     else if(S.termine.length || S.tx.length || S.kundinnen.length) Nativ.speichern(JSON.stringify(S));
   });
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') Nativ.jetzt(); });
+}
+/* Web-App: offline verfügbar machen. Eine neue Version gilt nach einem Neuladen. Gleich nach dem Start oder beim
+   Zurückkehren in die App, aber nie, solange ein Formular oder eine Rückfrage offen ist (die Daten selbst sind schon gespeichert). */
+if(!Nativ.aktiv){
+  let neueVersion = false;
+  const neuLaden = () => { if(neueVersion && $('#sheet').classList.contains('hidden') && !document.querySelector('.frage')) location.reload(); };
+  Web.start(() => { neueVersion = true; if(performance.now() < 10000) neuLaden(); });
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') neuLaden(); });
 }

@@ -3,11 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#f4f1ea">
+<meta name="apple-mobile-web-app-title" content="Physio-Agenda">
+<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1a18" media="(prefers-color-scheme: dark)">
 <title>Physio-Agenda</title>
-<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon.png">
 <style>
 :root{
@@ -126,6 +130,7 @@ input[type=file]{ display:none; }
 <datalist id="dlArten"><option value="Behandlung"><option value="Kontrolle"><option value="Erstbehandlung"><option value="Anfahrt"><option value="Ausfall"></datalist>
 <script src="capacitor.js"></script>
 <script src="native.js"></script>
+<script src="web.js"></script>
 <script src="bank.js"></script>
 <script src="app.js"></script>
 </body>

@@ -1,0 +1,59 @@
+# Web-App auf GitHub Pages veröffentlichen. Anleitung: WEBAPP.md.
+# Bei jedem Push auf main (und von Hand über Actions › Web-App › Run workflow):
+# Tests, dann den Ordner www/ veröffentlichen. Die Commit-Nummer wird als Version in sw.js eingetragen,
+# daran erkennen installierte Apps, dass es etwas Neues gibt.
+name: Web-App
+
+on:
+  push:
+    branches: [main]
+    paths: ['www/**', 'test/**', 'package.json', '.github/workflows/webapp.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Tests
+        run: npm test
+
+      - name: Dateien zusammenstellen
+        run: |
+          mkdir -p _site
+          cp -r www/. _site/
+          V="${GITHUB_SHA::8}"
+          sed -i "s/'__VERSION__'/'$V'/" _site/sw.js
+          grep -q "'$V'" _site/sw.js
+          echo "Version $V" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Veröffentlichen
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Adresse
+        run: echo "Die App ist unter ${{ steps.deployment.outputs.page_url }} erreichbar." >> "$GITHUB_STEP_SUMMARY"

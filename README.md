@@ -2,15 +2,15 @@
 
 Agenda und Finanzen für eine selbstständige Pferdephysiotherapeutin: Termine mit Pferd, Besitzerin und Preis eintragen, Kontoauszüge einlesen und Zahlungen automatisch abhaken lassen, geschäftliche Ausgaben vom Privatkonto trennen.
 
-Alle Daten bleiben auf dem Gerät (`localStorage`, auf dem iPhone zusätzlich als Datei mit täglichen Kopien). Es gibt keinen Server, kein Konto und kein Claude im Betrieb.
+Alle Daten bleiben auf dem Gerät (`localStorage`). Es gibt keinen Server, kein Konto und kein Claude im Betrieb.
 
 ## Ausprobieren
 
 `www/index.html` im Browser öffnen und unter Agenda auf **Beispieldaten ansehen** tippen. Danach im Tab **Konto** den **Beispiel-Auszug** einlesen. Alle Namen und Beträge im Beispiel sind erfunden.
 
-Aufs iPhone: siehe **[IPHONE.md](IPHONE.md)**.
+Aufs iPhone: als kostenlose **Web-App** über Safari, siehe **[WEBAPP.md](WEBAPP.md)**. Eine echte iPhone-App über TestFlight ist vorbereitet, aber nicht im Einsatz: **[IPHONE.md](IPHONE.md)**.
 
-## Was die App kann (Version 0.2)
+## Was die App kann (Version 0.3)
 
 - **Agenda** pro Woche. Ein Eintrag ist eine Behandlung (ein oder mehrere Pferde, Besitzerin, Leistung, Betrag) oder eine Notiz für Privates und die Schule. Bekannte Pferde füllen Besitzerin, letzten Preis und Stall selbst aus. Neue Pferde und Kundinnen entstehen beim Speichern. „In 1 Woche wieder“ kopiert einen Termin.
 - **Offen**: Wer schuldet wie viel und seit wann. Barzahlungen abhaken, Erinnerung per WhatsApp oder SMS mit fertigem Text, Guthaben verrechnen.
@@ -21,7 +21,8 @@ Aufs iPhone: siehe **[IPHONE.md](IPHONE.md)**.
   - Ausgaben: geschäftlich mit Kategorie oder privat, ebenfalls mit „merken“. Dazu Barausgaben von Hand.
 - **Übersicht**: Einnahmen (Konto und bar), Ausgaben nach Kategorie, Ergebnis pro Monat und Jahr, Rücklage für Steuern und AHV mit eigenem Prozentsatz, Jahresliste als CSV für die Steuererklärung.
 - **Kundinnen** mit Telefon, Stall, üblichem Preis, Pferden und gemerkten Zahlern.
-- **Sicherung** als Datei speichern und wieder laden.
+- **Sicherung** als Datei speichern und wieder laden. Auf iPhone und iPad über das Teilen-Menü („In Dateien sichern“).
+- **Web-App**: läuft vom Home-Bildschirm aus auch ohne Internet und holt neue Versionen von selbst.
 
 ## Aufbau
 
@@ -29,14 +30,18 @@ Aufs iPhone: siehe **[IPHONE.md](IPHONE.md)**.
 www/index.html        Oberfläche und Design (hell und dunkel)
 www/app.js            Ansichten, Bearbeiten, Import-Ablauf, Beispieldaten
 www/bank.js           Kontoauszug lesen und Zahlungen zuordnen (ohne Bibliotheken)
-www/native.js         Nur auf dem iPhone: Daten als Datei, tägliche Kopien, Teilen-Menü
+www/web.js            Web-App: Offline-Speicher starten, Teilen-Menü, Home-Bildschirm erkennen
+www/sw.js             Service Worker: alle Dateien für den Betrieb ohne Internet
+www/manifest.webmanifest  Name, Symbol und Farben für den Home-Bildschirm
+www/native.js         Nur in der iPhone-App (Capacitor): Daten als Datei, tägliche Kopien, Teilen-Menü
 www/capacitor.js      Capacitor-Laufzeit (wird bei npm install aktualisiert)
-test/                 Tests für bank.js und native.js:  npm test
+test/                 Tests für bank.js, native.js, web.js und sw.js:  npm test
+.github/workflows/webapp.yml  Web-App auf GitHub Pages veröffentlichen
 ios/                  Xcode-Projekt (Capacitor 8, Swift Package Manager)
 capacitor.config.json App-Name, Bundle-ID
 tools/bilder.js       App-Symbol und Startbild zeichnen:  npm run bilder
 tools/bundle-id.js    Bundle-ID ändern:  npm run bundle-id -- ch.beispiel.physio
-.github/workflows/    iPhone-App in GitHub Actions bauen und zu TestFlight hochladen
+.github/workflows/iphone.yml  iPhone-App bauen und zu TestFlight hochladen (nur von Hand)
 ```
 
 Aus **MaxMon** übernommen (in `bank.js`): `parseCSV`, `parseDate`, `parseNum`, `detectImport`, `cleanBankText`, `saldoCheck`, `readXlsx`, `payeeKey`. Erweitert um Raiffeisen-, PostFinance-, UBS- und ZKB-Spalten und um die Zuordnung (`zuordnen`, `findeKombi`, `nameScore`).
@@ -44,6 +49,7 @@ Aus **MaxMon** übernommen (in `bank.js`): `parseCSV`, `parseDate`, `parseNum`, 
 ## Noch offen
 
 - **Bank der Kundin**: Sobald sie bekannt ist und ein Beispiel-Auszug (mit geschwärzten Namen) vorliegt, das Format prüfen und bei Bedarf ein eigenes Profil ergänzen.
-- **iPhone-App zum ersten Mal bauen**: Das Projekt ist vorbereitet (IPHONE.md), aber noch nie auf einem Mac gebaut worden. Braucht das Apple Developer Program für TestFlight.
+- **Web-App auf einem echten iPhone ausprobieren**: Offline-Betrieb und Updates sind in Edge getestet, auf einem iPhone noch nicht.
+- **iPhone-App (TestFlight)**: vorbereitet (IPHONE.md), aber noch nie auf einem Mac gebaut. Nur nötig, falls die Web-App nicht reicht, z.B. für den Abgleich mit dem Mac über iCloud.
 - **PDF-Auszüge**: Text über PDFKit (kleines Capacitor-Plugin in Swift), Auswertung nach den Regeln aus MaxMons `kontoauszug-pdf.ps1`. Lohnt sich, sobald die Bank bekannt ist.
 - **Erinnerungen als Mitteilungen** (Capacitor-Plugin Local Notifications).

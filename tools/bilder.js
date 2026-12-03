@@ -73,7 +73,9 @@ function png(w, h, raw){
 const top = hex('#3a8571'), unten = hex('#265c4e'), creme = hex('#f4f1ea');
 const icon = zeichne(1024, 1, t => mix(top, unten, t), creme);
 fs.writeFileSync(path.join(IOS, 'AppIcon.appiconset', 'AppIcon-512@2x.png'), icon);
-fs.writeFileSync(path.join(__dirname, '..', 'www', 'icon.png'), zeichne(180, 180 / 1024, t => mix(top, unten, t), creme));
+// Web-App: 180 (Home-Bildschirm iPhone), 192 und 512 (Manifest; die Formen liegen im sicheren Kreis, darum auch „maskable“)
+for(const [name, n] of [['icon.png', 180], ['icon-192.png', 192], ['icon-512.png', 512]])
+  fs.writeFileSync(path.join(__dirname, '..', 'www', name), zeichne(n, n / 1024, t => mix(top, unten, t), creme));
 
 // ---- Startbild 2732 × 2732, hell und dunkel: Hintergrund der App, Hufeisen in der Akzentfarbe ----
 const splash = {hell: zeichne(2732, .8, () => hex('#f4f1ea'), hex('#2f6f5e')), dunkel: zeichne(2732, .8, () => hex('#1b1a18'), hex('#7cc4ad'))};

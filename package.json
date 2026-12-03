@@ -1,11 +1,11 @@
 {
   "name": "physio-agenda",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Agenda und Finanzen für eine selbstständige Pferdephysiotherapeutin",
+  "description": "Agenda und Finanzen fÃ¼r eine selbststÃ¤ndige Pferdephysiotherapeutin",
   "scripts": {
     "postinstall": "node tools/capacitor-js.js",
-    "test": "node test/bank.test.js && node test/native.test.js",
+    "test": "node test/bank.test.js && node test/native.test.js && node test/web.test.js",
     "sync": "cap sync ios",
     "ios": "cap sync ios && cap open ios",
     "bilder": "node tools/bilder.js",
