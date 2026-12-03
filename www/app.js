@@ -47,7 +47,10 @@ function save(){
 }
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
-const U = {tab:'agenda', woche: monday(today()), monat: today().slice(0,7), auf:{}, mehr:false, privat:false};
+const ANSICHT_KEY = 'physioAgenda.ansicht';   // Liste, Woche oder Monat: nur eine Vorliebe, nicht Teil der Daten
+const U = {tab:'agenda', woche: monday(today()), monat: today().slice(0,7), auf:{}, mehr:false, privat:false,
+  ansicht: (() => { try{ return ['liste','woche','monat'].includes(localStorage.getItem(ANSICHT_KEY)) ? localStorage.getItem(ANSICHT_KEY) : 'woche'; }catch(e){ return 'woche'; } })(),
+  tag: today(), kmon: today().slice(0,7)};
 let D = null;   // Entwurf im Bearbeiten-Blatt
 
 /* ---------- Nachschlagen ---------- */
@@ -103,18 +106,20 @@ async function download(name, text, type){
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   return true;
 }
-/* Rückfrage mit deutschen Knöpfen (auf dem iPhone zeigt confirm() „Cancel“ und „Ok“). */
-function frage(text, ja = 'OK', gefahr = false){
+/* Rückfrage mit deutschen Knöpfen (auf dem iPhone zeigt confirm() „Cancel“ und „Ok“).
+   waehle: knoepfe = [{k, l, art}], gibt k zurück, oder null bei Abbrechen bzw. Tipp daneben. */
+function waehle(text, knoepfe, abbrechen = true){
   return new Promise(res => {
     const d = document.createElement('div'); d.className = 'frage';
-    d.innerHTML = `<div class="box" role="alertdialog" aria-modal="true"><p>${esc(text)}</p><div class="btns"><button class="btn" data-f="0">Abbrechen</button><button class="btn ${gefahr ? 'danger' : 'primary'}" data-f="1">${esc(ja)}</button></div></div>`;
+    d.innerHTML = `<div class="box" role="alertdialog" aria-modal="true"><p>${esc(text)}</p><div class="btns">${abbrechen ? '<button class="btn" data-f="0">Abbrechen</button>' : ''}${knoepfe.map(b => `<button class="btn ${b.art || ''}" data-f="${esc(b.k)}">${esc(b.l)}</button>`).join('')}</div></div>`;
     d.addEventListener('click', e => {
       const b = e.target.closest('[data-f]'); if(!b && e.target !== d) return;
-      e.stopPropagation(); d.remove(); res(!!b && b.dataset.f === '1');
+      e.stopPropagation(); d.remove(); res(b && b.dataset.f !== '0' ? b.dataset.f : null);
     });
-    document.body.appendChild(d); d.querySelector('[data-f="1"]').focus();
+    document.body.appendChild(d); const alle = d.querySelectorAll('[data-f]'); alle[alle.length - 1].focus();
   });
 }
+function frage(text, ja = 'OK', gefahr = false){ return waehle(text, [{k: '1', l: ja, art: gefahr ? 'danger' : 'primary'}]).then(k => k === '1'); }
 function updateDatalists(){
   $('#dlPferde').innerHTML = S.pferde.slice().sort(sortName).map(p => `<option value="${esc(p.name)}">${esc((K(p.kid)||{}).name || '')}</option>`).join('');
   $('#dlKundinnen').innerHTML = S.kundinnen.slice().sort(sortName).map(k => `<option value="${esc(k.name)}">`).join('');
@@ -128,7 +133,10 @@ function render(){
   let bd = kb.querySelector('.badge'); if(!bd){ bd = document.createElement('span'); bd.className = 'badge'; kb.appendChild(bd); }
   bd.textContent = n; bd.style.display = n ? '' : 'none';
   const V = VIEWS[U.tab];
-  $('#title').textContent = V.title; $('#hact').innerHTML = V.action ? V.action() : ''; $('#main').innerHTML = V.render();
+  $('#title').textContent = V.title; $('#hact').innerHTML = V.action ? V.action() : '';
+  $('#main').classList.toggle('weit', U.tab === 'agenda' && U.ansicht !== 'liste');   // Kalender darf auf dem Mac breiter sein
+  $('#main').innerHTML = V.render();
+  document.documentElement.style.setProperty('--hh', $('header.top').offsetHeight + 'px');   // für die mitlaufende Tageszeile
   updateDatalists();
 }
 const VIEWS = {
@@ -156,26 +164,101 @@ function terminChip(tm){
   const late = daysBetween(tm.d, today()) > S.einst.mahnTage;
   return `<span class="chip ${late ? 'late' : 'open'}">${offen < total ? 'noch ' : ''}${fmtA(offen)}</span>`;
 }
+/* Zeit und Dauer. Termine ohne Zeit stehen im Kalender oben als „ganztägig“. */
+const DAUER_STD = 60;
+const minuten = z => { const m = /^(\d{1,2}):(\d{2})/.exec(z || ''); return m ? +m[1] * 60 + +m[2] : null; };
+const hhmm = min => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
+const zeitKurz = z => String(z || '').replace(/^0(\d)/, '$1');
+const dauerVon = tm => +tm.dauer > 0 ? +tm.dauer : DAUER_STD;
+function dauerText(m){ const h = Math.floor(m / 60), r = m % 60; if(!h) return `${r} Min.`; if(!r) return `${h} Std.`; return r === 30 ? `${h}½ Std.` : `${h} Std. ${r} Min.`; }
+// Zahlungsstand einer Behandlung als Zeichen im Kalender: ✓ bezahlt, ● offen, ● (rot) überfällig
+function terminStand(tm){
+  if(tm.typ === 'notiz') return '';
+  const ps = (tm.posten||[]).filter(p => +p.a > 0); if(!ps.length) return '';
+  const offen = r2(ps.reduce((s, p) => s + Math.max(0, +p.a - bezahltVon(p)), 0));
+  if(offen <= 0.004) return 'bezahlt';
+  if(tm.d > today()) return '';
+  return daysBetween(tm.d, today()) > S.einst.mahnTage ? 'spaet' : 'offen';
+}
+const STAND = {bezahlt: '✓', offen: '●', spaet: '●'};
+const standZeichen = tm => { const s = terminStand(tm); return s ? ` <span class="st-${s}">${STAND[s]}</span>` : ''; };
+const katKlasse = tm => tm.typ === 'notiz' ? 'k-notiz' : 'k-beh';
+
 function viewAgenda(){
-  const mo = U.woche, t = today();
   let h = '';
   if(!Nativ.aktiv && Web.ios && !Web.homescreen) h += `<div class="card" style="border-color:var(--acc)"><b>Als App auf den Home-Bildschirm</b><p class="small mut" style="margin:6px 0 0">Tippe in Safari auf <b>Teilen</b> (bei neueren iPhones zuerst auf <b>⋯</b>) und dann auf <b>Zum Home-Bildschirm</b>. Öffne die App danach immer über das neue Symbol: So läuft sie auch ohne Internet. Safari und das Symbol haben getrennte Daten.</p></div>`;
   if(!S.termine.length && !S.kundinnen.length) h += `<div class="card"><b>Willkommen!</b><p class="mut" style="margin:6px 0 0">Mit <b>+</b> trägst du einen Termin ein. Neue Pferde und Kundinnen legt die App dabei gleich mit an. Wenn du zuerst sehen möchtest, wie alles zusammenspielt, lade die Beispieldaten.</p><div class="btns"><button class="btn primary" data-act="demo">Beispieldaten ansehen</button></div></div>`;
+  h += `<div class="seg ansicht">${[['liste','Liste'],['woche','Woche'],['monat','Monat']].map(([v, l]) => `<button data-act="ansicht" data-v="${v}" class="${U.ansicht === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  if(U.ansicht === 'monat') return h + viewMonat();
+  const mo = U.woche, t = today();
   h += `<div class="weekbar"><button data-act="wk" data-n="-7" aria-label="Woche zurück">‹</button><div class="t"><b>Woche ${isoWeek(mo)}</b><span>${dm(mo)} – ${dmy(addDays(mo, 6))}</span></div><button data-act="wk" data-n="7" aria-label="Woche vor">›</button></div>`;
   if(mo !== monday(t)) h += `<div style="text-align:center;margin:-4px 0 10px"><button class="btn small" data-act="heute">Zur aktuellen Woche</button></div>`;
-  let woche = 0;
-  for(let i = 0; i < 7; i++){
-    const d = addDays(mo, i), evs = S.termine.filter(x => x.d === d).sort(byTime);
-    const sum = r2(evs.reduce((s, tm) => s + (tm.posten||[]).reduce((a, p) => a + (+p.a || 0), 0), 0)); woche += sum;
-    h += `<section class="day${d === t ? ' today' : ''}"><div class="dh"><b>${WT[dObj(d).getDay()]}, ${dm(d)}</b>${sum ? `<span class="daysum num">${chf(sum)}</span>` : ''}<button class="add" data-act="tnew" data-d="${d}" aria-label="Termin am ${dm(d)} hinzufügen">+</button></div>`;
-    evs.forEach(tm => {
-      const note = tm.typ === 'notiz', sub = note ? '' : terminSub(tm);
-      h += `<div class="ev${note ? ' note' : ''}" data-act="tedit" data-id="${tm.id}"><div class="tm">${esc(tm.z || '')}</div><div class="bd"><b>${esc(terminTitel(tm))}</b>${sub ? `<span class="small mut">${esc(sub)}</span>` : ''}${!note && tm.text ? `<span class="small mut">${esc(tm.text)}</span>` : ''}</div><div class="st">${note ? '' : terminChip(tm)}</div></div>`;
-    });
-    h += `</section>`;
-  }
+  h += U.ansicht === 'liste' ? [...Array(7)].map((_, i) => tagListe(addDays(mo, i))).join('') : viewWoche();
+  const woche = r2(S.termine.filter(tm => tm.d >= mo && tm.d <= addDays(mo, 6)).reduce((s, tm) => s + (tm.posten||[]).reduce((a, p) => a + (+p.a || 0), 0), 0));
+  if(U.ansicht === 'woche') h += legende();
   if(woche) h += `<p class="small mut" style="text-align:center">Behandlungen diese Woche: ${chf(woche)}</p>`;
   return h;
+}
+const legende = () => `<p class="legende small mut"><span><i class="lg k-beh"></i>Behandlung</span><span><i class="lg k-notiz"></i>Notiz / Privat</span><span><b class="st-bezahlt">✓</b> bezahlt</span><span><b class="st-offen">●</b> offen</span><span><b class="st-spaet">●</b> überfällig</span></p>`;
+// Ein Tag als Liste (Ansicht „Liste“ und unter dem Monat)
+function tagListe(d){
+  const t = today(), evs = S.termine.filter(x => x.d === d).sort(byTime);
+  const sum = r2(evs.reduce((s, tm) => s + (tm.posten||[]).reduce((a, p) => a + (+p.a || 0), 0), 0));
+  let h = `<section class="day${d === t ? ' today' : ''}"><div class="dh"><b>${WT[dObj(d).getDay()]}, ${dm(d)}</b>${sum ? `<span class="daysum num">${chf(sum)}</span>` : ''}<button class="add" data-act="tnew" data-d="${d}" aria-label="Termin am ${dm(d)} hinzufügen">+</button></div>`;
+  evs.forEach(tm => {
+    const note = tm.typ === 'notiz', sub = note ? '' : terminSub(tm), m = minuten(tm.z);
+    h += `<div class="ev${note ? ' note' : ''}" data-act="tedit" data-id="${tm.id}"><div class="tm">${esc(zeitKurz(tm.z))}${m != null ? `<span>${zeitKurz(hhmm(Math.min(m + dauerVon(tm), 1440)))}</span>` : ''}</div><div class="bd"><b>${esc(terminTitel(tm))}${tm.serie ? ' <span class="mut" title="Serie">↻</span>' : ''}</b>${sub ? `<span class="small mut">${esc(sub)}</span>` : ''}${!note && tm.text ? `<span class="small mut">${esc(tm.text)}</span>` : ''}</div><div class="st">${note ? '' : terminChip(tm)}</div></div>`;
+  });
+  if(!evs.length && U.ansicht === 'monat') h += `<div class="ev leer mut small" data-act="tnew" data-d="${d}">Keine Termine. Tippe hier, um einen einzutragen.</div>`;
+  return h + `</section>`;
+}
+/* Überlappende Termine nebeneinander: Spalte (lane) und Anzahl Spalten (n) pro Gruppe */
+function spalten(evs){
+  const out = []; let gruppe = [], ende = -1;
+  const fertig = () => { const enden = []; gruppe.forEach(x => { let l = enden.findIndex(e => e <= x.s); if(l < 0){ l = enden.length; enden.push(0); } enden[l] = x.e; x.lane = l; }); gruppe.forEach(x => x.n = enden.length); out.push(...gruppe); gruppe = []; };
+  evs.forEach(x => { if(gruppe.length && x.s >= ende) fertig(); ende = gruppe.length ? Math.max(ende, x.e) : x.e; gruppe.push(x); });
+  if(gruppe.length) fertig();
+  return out;
+}
+const STD_PX = 48;   // Höhe einer Stunde im Wochenkalender
+function viewWoche(){
+  const mo = U.woche, t = today(), tage = [...Array(7)].map((_, i) => addDays(mo, i));
+  const woche = S.termine.filter(tm => tm.d >= mo && tm.d <= tage[6]);
+  const mitZeit = woche.filter(tm => minuten(tm.z) != null), ohne = woche.filter(tm => minuten(tm.z) == null);
+  let von = 7, bis = 19;
+  mitZeit.forEach(tm => { const s = minuten(tm.z); von = Math.min(von, Math.floor(s / 60)); bis = Math.max(bis, Math.ceil((s + dauerVon(tm)) / 60)); });
+  bis = Math.min(24, bis);
+  const px = STD_PX / 60;
+  let h = `<div class="cal" style="--std:${STD_PX}px"><div class="cal-kopf"><div></div>${tage.map(d => `<div class="ck${d === t ? ' heute' : ''}"><span>${WT[dObj(d).getDay()].slice(0, 2)}</span><b>${+d.slice(8)}</b></div>`).join('')}</div>`;
+  if(ohne.length) h += `<div class="cal-ganz"><div class="ax">ganzer Tag</div>${tage.map(d => `<div>${ohne.filter(tm => tm.d === d).map(tm => `<div class="ev2 ${katKlasse(tm)}" data-act="tedit" data-id="${tm.id}"><b>${esc(terminTitel(tm))}${standZeichen(tm)}</b></div>`).join('')}</div>`).join('')}</div>`;
+  h += `<div class="cal-body" style="height:${(bis - von) * STD_PX}px"><div class="ax">${[...Array(bis - von)].map((_, i) => `<span style="top:${i * STD_PX}px">${von + i}:00</span>`).join('')}</div>`;
+  tage.forEach(d => {
+    const evs = spalten(mitZeit.filter(tm => tm.d === d).map(tm => { const s = minuten(tm.z); return {tm, s, e: s + Math.max(dauerVon(tm), 30)}; }).sort((a, b) => a.s - b.s || b.e - a.e));
+    h += `<div class="cal-tag${d === t ? ' heute' : ''}" data-act="slot" data-d="${d}" data-von="${von}">`;
+    evs.forEach(x => {
+      const tm = x.tm, top = (x.s - von * 60) * px, hoehe = Math.max(dauerVon(tm) * px, 18), sub = tm.typ === 'notiz' ? '' : terminSub(tm);
+      h += `<div class="ev2 ${katKlasse(tm)}${hoehe < 44 || x.n > 1 ? ' kurz' : ''}${x.n > 1 ? ' eng' : ''}" data-act="tedit" data-id="${tm.id}" style="top:${top}px;height:${hoehe - 2}px;left:calc(${x.lane} * 100% / ${x.n} + 1px);width:calc(100% / ${x.n} - 3px)">`
+        + `<span class="z">${esc(zeitKurz(tm.z))}${tm.serie ? ' ↻' : ''}${standZeichen(tm)}</span><b>${esc(terminTitel(tm))}</b>${sub ? `<span class="s">${esc(sub)}</span>` : ''}</div>`;
+    });
+    if(d === t){ const n = new Date(), m = n.getHours() * 60 + n.getMinutes(); if(m >= von * 60 && m <= bis * 60) h += `<div class="jetzt" style="top:${(m - von * 60) * px}px"></div>`; }
+    h += `</div>`;
+  });
+  return h + `</div></div>`;
+}
+function viewMonat(){
+  const ym = U.kmon, [y, m] = ym.split('-').map(Number), t = today();
+  const start = monday(`${ym}-01`), letzter = `${ym}-${pad(new Date(y, m, 0).getDate())}`, zellen = Math.ceil((daysBetween(start, letzter) + 1) / 7) * 7;
+  let h = `<div class="weekbar"><button data-act="kmon" data-n="-1" aria-label="Monat zurück">‹</button><div class="t"><b>${monatName(ym)}</b></div><button data-act="kmon" data-n="1" aria-label="Monat vor">›</button></div>`;
+  if(ym !== t.slice(0, 7)) h += `<div style="text-align:center;margin:-4px 0 10px"><button class="btn small" data-act="heute">Zum aktuellen Monat</button></div>`;
+  h += `<div class="mon"><div class="mon-kopf">${['Mo','Di','Mi','Do','Fr','Sa','So'].map(x => `<span>${x}</span>`).join('')}</div><div class="mon-g">`;
+  for(let i = 0; i < zellen; i++){
+    const d = addDays(start, i), evs = S.termine.filter(tm => tm.d === d).sort(byTime);
+    h += `<button class="mz${d.slice(0, 7) !== ym ? ' aus' : ''}${d === t ? ' heute' : ''}${d === U.tag ? ' sel' : ''}" data-act="mtag" data-d="${d}" aria-label="${WT[dObj(d).getDay()]}, ${dm(d)}: ${evs.length} Termine"><span class="n">${+d.slice(8)}</span>`
+      + evs.slice(0, 3).map(tm => `<i class="${katKlasse(tm)}">${tm.z ? `<span class="mzt">${esc(zeitKurz(tm.z))} </span>` : ''}${esc(terminTitel(tm))}</i>`).join('')
+      + (evs.length > 3 ? `<i class="mehr">+${evs.length - 3}</i>` : '') + `</button>`;
+  }
+  h += `</div></div>`;
+  return h + `<div class="mon-tag">${tagListe(U.tag)}</div><div class="btns" style="justify-content:center;margin-top:0"><button class="btn small" data-act="zurwoche">Woche vom ${dm(U.tag)} ansehen</button></div>`;
 }
 
 /* ---------- Offen ---------- */
@@ -315,10 +398,46 @@ function viewKundinnen(){
 /* =================== Blätter =================== */
 /* ---------- Termin ---------- */
 function postenEntwurf(p){ return Object.assign({id: rid(), pid: null, kid: null, art: 'Behandlung', a: '', zahl: []}, p, {_pf: p && p.pid && P(p.pid) ? P(p.pid).name : '', _kn: p && p.kid && K(p.kid) ? K(p.kid).name : ''}); }
-function terminSheet(id, d){
-  if(id){ const tm = S.termine.find(x => x.id === id); if(!tm) return; D = JSON.parse(JSON.stringify(tm)); D.posten = (D.posten||[]).map(postenEntwurf); D._neu = false; }
-  else D = {id: rid(), d: d || (U.woche === monday(today()) ? today() : U.woche), z: '', typ: 'beh', text: '', ort: '', posten: [postenEntwurf()], _neu: true};
+function terminSheet(id, d, z){
+  if(id){ const tm = S.termine.find(x => x.id === id); if(!tm) return; D = JSON.parse(JSON.stringify(tm)); D.posten = (D.posten||[]).map(postenEntwurf); D._neu = false; D.dauer = dauerVon(tm); }
+  else D = {id: rid(), d: d || (U.ansicht === 'monat' ? U.tag : U.woche === monday(today()) ? today() : U.woche), z: z || '', dauer: DAUER_STD, typ: 'beh', text: '', ort: '', posten: [postenEntwurf()], _neu: true};
+  D._regel = ''; D._anzahl = 4;
   openSheet(D._neu ? 'Neuer Termin' : 'Termin', terminForm());
+}
+/* ---------- Wiederholen ---------- */
+const DAUERN = [15, 30, 45, 60, 75, 90, 120, 150, 180, 240, 300, 360, 480];
+const REGELN = {'': 'Nicht wiederholen', w1: 'Jede Woche', w2: 'Alle 2 Wochen', w3: 'Alle 3 Wochen', w4: 'Alle 4 Wochen', m1: 'Jeden Monat'};
+// Datum des k-ten Termins einer Serie (k = 0 ist der erste). Monatlich: gleicher Tag, sonst der letzte des Monats.
+function serienDatum(d, regel, k){
+  if(regel === 'm1'){ const [y, m, t] = d.split('-').map(Number), n = new Date(y, m - 1 + k, 1, 12), max = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate(); return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(Math.min(t, max))}`; }
+  return addDays(d, 7 * (+regel.slice(1) || 1) * k);
+}
+const serieVon = tm => tm.serie ? S.termine.filter(x => x.serie === tm.serie).sort((a, b) => a.d.localeCompare(b.d)) : [];
+function serieInfo(){
+  const n = Math.max(2, Math.min(100, parseInt(D._anzahl) || 2)), letzter = serienDatum(D.d || today(), D._regel, n - 1);
+  return `${n} Termine, der letzte am ${WT[dObj(letzter).getDay()]}, ${dmy(letzter)}.`;
+}
+function serieFelder(){
+  if(D.serie){
+    const s = serieVon(D), i = s.findIndex(x => x.id === D.id);
+    return `<div class="f">Serie<div class="serie">↻ ${esc(REGELN[D.regel] || 'Serie')}, Termin ${i + 1} von ${s.length}</div></div>`;
+  }
+  return `<label class="f">Wiederholen<select id="tRegel" data-chg="tregel">${Object.entries(REGELN).map(([k, l]) => `<option value="${k}"${k === D._regel ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+}
+// Neue Serie: dieser Termin ist der erste, die übrigen werden als Kopien ohne Zahlungen angelegt
+function serieAnlegen(tm, regel, anzahl){
+  const sid = rid(); tm.serie = sid; tm.regel = regel;
+  for(let k = 1; k < anzahl; k++) S.termine.push({id: rid(), d: serienDatum(tm.d, regel, k), z: tm.z, dauer: tm.dauer, typ: tm.typ, text: tm.text, ort: tm.ort, serie: sid, regel,
+    posten: tm.posten.map(p => ({id: rid(), pid: p.pid, kid: p.kid, art: p.art, a: p.a, zahl: []}))});
+}
+const serienTeil = tm => JSON.stringify([tm.d, tm.z, dauerVon(tm), tm.typ, tm.text, tm.ort, (tm.posten||[]).map(p => [p.pid, p.kid, p.art, +p.a])]);
+// Änderung auf die folgenden Termine der Serie übertragen. Zahlungen bleiben, wo sie sind.
+function serieUebernehmen(tm, folgende, tage){
+  folgende.forEach(f => {
+    if(tm.typ === 'notiz' && (f.posten||[]).some(p => (p.zahl||[]).length)) return;
+    Object.assign(f, {d: addDays(f.d, tage), z: tm.z, dauer: tm.dauer, typ: tm.typ, text: tm.text, ort: tm.ort});
+    f.posten = tm.typ === 'notiz' ? [] : tm.posten.map((p, i) => { const o = (f.posten||[])[i] || {}; return {id: o.id || rid(), pid: p.pid, kid: p.kid, art: p.art, a: p.a, zahl: o.zahl || []}; });
+  });
 }
 function zahlText(p){
   return (p.zahl||[]).map(z => vonHand(z) ? `${ZAHLART[z.b]} ${fmtA(z.a)} am ${dm(z.d)}` : `${fmtA(z.a)} über Konto am ${dm(z.d)}`).join(', ');
@@ -326,7 +445,10 @@ function zahlText(p){
 function rueckgaengigText(p){ const arten = [...new Set((p.zahl||[]).filter(vonHand).map(z => z.b))]; return arten.length === 1 ? `${ZAHLART[arten[0]]} rückgängig` : 'Abhaken rückgängig'; }
 function terminForm(){
   const beh = D.typ === 'beh';
-  let h = `<div class="r2"><label class="f">Datum<input type="date" id="tD" value="${D.d}"></label><label class="f">Zeit<input type="time" id="tZ" value="${esc(D.z)}"></label></div>
+  const dauern = DAUERN.includes(+D.dauer) ? DAUERN : [...DAUERN, +D.dauer].sort((a, b) => a - b);
+  let h = `<div class="r2"><label class="f">Datum<input type="date" id="tD" value="${D.d}" data-chg="tdatum"></label><label class="f">Zeit<input type="time" id="tZ" value="${esc(D.z)}"></label></div>
+    <div class="r2"><label class="f">Dauer<select id="tDauer">${dauern.map(m => `<option value="${m}"${m === +D.dauer ? ' selected' : ''}>${dauerText(m)}</option>`).join('')}</select></label>${serieFelder()}</div>
+    ${D._regel && !D.serie ? `<div class="r2"><label class="f">Wie oft insgesamt<input type="number" id="tAnzahl" min="2" max="100" inputmode="numeric" value="${esc(D._anzahl)}" data-inp="tanzahl"></label><div class="small mut serie-info" id="tSerieInfo">${serieInfo()}</div></div>` : ''}
     <div class="seg"><button data-act="ttyp" data-typ="beh" class="${beh ? 'on' : ''}">Behandlung</button><button data-act="ttyp" data-typ="notiz" class="${beh ? '' : 'on'}">Notiz / Privat</button></div>`;
   if(beh){
     D.posten.forEach((p, i) => {
@@ -343,13 +465,15 @@ function terminForm(){
     h += `<div class="btns"><button class="btn" data-act="padd">+ weiteres Pferd</button></div>
       <label class="f">Ort / Stall<input id="tOrt" list="dlOrte" value="${esc(D.ort)}" autocomplete="off"></label>`;
   }
-  h += `<label class="f">${beh ? 'Bemerkung' : 'Text'}<textarea id="tText" placeholder="${beh ? 'z.B. Befund, Hinweise für das nächste Mal' : 'z.B. Squash mit Karin'}">${esc(D.text)}</textarea></label>
+  h += `<label class="f">${beh ? 'Bemerkung' : 'Text'}<textarea id="tText" placeholder="${beh ? 'z.B. Befund, Hinweise für das nächste Mal' : 'z.B. Squash mit Doris'}">${esc(D.text)}</textarea></label>
     <div class="btns"><button class="btn primary" data-act="tsave">Speichern</button>${D._neu ? '' : `${beh ? '<button class="btn" data-act="tcopy">In 1 Woche wieder</button>' : ''}<button class="btn danger" data-act="tdel">Löschen</button>`}</div>`;
   return h;
 }
 function syncD(){
   if(!D) return;
-  D.d = $('#tD').value; D.z = $('#tZ').value; D.text = $('#tText').value;
+  D.d = $('#tD').value; D.z = $('#tZ').value; D.text = $('#tText').value; D.dauer = +$('#tDauer').value || DAUER_STD;
+  if($('#tRegel')) D._regel = $('#tRegel').value;
+  if($('#tAnzahl')) D._anzahl = $('#tAnzahl').value;
   if(D.typ === 'beh'){
     D.ort = $('#tOrt').value;
     $$('#sbody .pl').forEach(el => { const p = D.posten[+el.dataset.i]; p._pf = el.querySelector('.pPf').value; p._kn = el.querySelector('.pKn').value; p.art = el.querySelector('.pArt').value; p.a = el.querySelector('.pA').value; });
@@ -359,7 +483,9 @@ function redrawTermin(){ syncD(); const st = $('#sbody').scrollTop; $('#sbody').
 function saveTermin(){
   syncD();
   if(!D.d) { toast('Bitte ein Datum wählen.'); return null; }
-  const tm = {id: D.id, d: D.d, z: D.z, typ: D.typ, text: D.text.trim(), ort: (D.ort || '').trim(), posten: []};
+  if(D._regel && !D.serie && !(parseInt(D._anzahl) >= 2)){ toast('Wie oft soll der Termin stattfinden? Bitte mindestens 2 eingeben.'); return null; }
+  const tm = {id: D.id, d: D.d, z: D.z, dauer: +D.dauer || DAUER_STD, typ: D.typ, text: D.text.trim(), ort: (D.ort || '').trim(), posten: []};
+  if(D.serie){ tm.serie = D.serie; tm.regel = D.regel; }
   if(D.typ === 'notiz'){
     if(!tm.text){ toast('Bitte einen Text eingeben.'); return null; }
     if(D.posten.some(p => (p.zahl||[]).length)){ toast('Dieser Termin hat Zahlungen. Bitte zuerst im Konto rückgängig machen.'); return null; }
@@ -519,7 +645,20 @@ const findTx = el => S.tx.find(t => t.id === el.dataset.id);
 const ACT = {
   tab: el => { U.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
   wk: el => { U.woche = addDays(U.woche, +el.dataset.n); render(); },
-  heute: () => { U.woche = monday(today()); render(); },
+  heute: () => { U.woche = monday(today()); U.kmon = today().slice(0, 7); U.tag = today(); render(); },
+  // Kalender: Liste, Woche, Monat
+  ansicht: el => {
+    const v = el.dataset.v, wo = U.woche, t = today();
+    if(v === 'monat' && U.ansicht !== 'monat'){ if(!(U.tag >= wo && U.tag <= addDays(wo, 6))) U.tag = t >= wo && t <= addDays(wo, 6) ? t : wo; U.kmon = U.tag.slice(0, 7); }
+    if(v !== 'monat' && U.ansicht === 'monat') U.woche = monday(U.tag);
+    U.ansicht = v; try{ localStorage.setItem(ANSICHT_KEY, v); }catch(e){}
+    render();
+  },
+  kmon: el => { const [y, m] = U.kmon.split('-').map(Number), d = new Date(y, m - 1 + +el.dataset.n, 1); U.kmon = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; U.tag = today().slice(0, 7) === U.kmon ? today() : `${U.kmon}-01`; render(); },
+  mtag: el => { U.tag = el.dataset.d; U.kmon = U.tag.slice(0, 7); render(); const l = $('.mon-tag'); if(l && l.getBoundingClientRect().top > window.innerHeight - 140) l.scrollIntoView({behavior: 'smooth', block: 'center'}); },
+  zurwoche: () => { U.woche = monday(U.tag); U.ansicht = 'woche'; try{ localStorage.setItem(ANSICHT_KEY, 'woche'); }catch(e){} render(); window.scrollTo(0, 0); },
+  // Tipp in eine freie Stelle im Wochenkalender: neuer Termin zu dieser Zeit (halbe Stunden)
+  slot: (el, e) => { const r = el.getBoundingClientRect(), y = Math.max(0, e.clientY - r.top), m = +el.dataset.von * 60 + Math.floor(y / STD_PX * 2) * 30; terminSheet(null, el.dataset.d, hhmm(Math.min(m, 23 * 60 + 30))); },
   mon: el => { const [y, m] = U.monat.split('-').map(Number), d = new Date(y, m - 1 + +el.dataset.n, 1); U.monat = `${d.getFullYear()}-${pad(d.getMonth()+1)}`; render(); },
   sclose: () => closeSheet(),
   // Termine
@@ -530,16 +669,38 @@ const ACT = {
   pdel: async el => { syncD(); const p = D.posten[+el.dataset.i]; if((p.zahl||[]).some(z => !vonHand(z)) && !await frage('Für dieses Pferd ist schon eine Zahlung vom Konto zugeordnet. Sie wird zu Guthaben. Trotzdem entfernen?', 'Entfernen', true)) return; D.posten.splice(+el.dataset.i, 1); redrawTermin(); },
   pbez: el => { syncD(); const p = D.posten[+el.dataset.i]; abhaken(p, el.dataset.b, parseNum(p.a) || 0); redrawTermin(); },
   pbezweg: el => { syncD(); const p = D.posten[+el.dataset.i]; p.zahl = (p.zahl||[]).filter(z => !vonHand(z)); redrawTermin(); },
-  tsave: () => { if(saveTermin()){ closeSheet(); render(); toast('Gespeichert'); } },
+  tsave: async () => {
+    const alt = !D._neu && S.termine.find(x => x.id === D.id), altTeil = alt ? serienTeil(alt) : '', altD = alt ? alt.d : null;
+    const regel = D._regel;
+    const tm = saveTermin(); if(!tm) return;
+    let msg = 'Gespeichert';
+    if(regel && !tm.serie){ const n = Math.min(100, parseInt(D._anzahl) || 2); serieAnlegen(tm, regel, n); save(); msg = `${n} Termine eingetragen`; }
+    else if(tm.serie && alt && serienTeil(tm) !== altTeil){
+      const folgende = S.termine.filter(x => x.serie === tm.serie && x.id !== tm.id && x.d > altD);
+      if(folgende.length && await waehle(`Dieser Termin gehört zu einer Serie. Die Änderung auch für die ${folgende.length} folgenden Termine übernehmen?`, [{k: 'nur', l: 'Nur diesen'}, {k: 'alle', l: 'Alle folgenden', art: 'primary'}], false) === 'alle'){
+        serieUebernehmen(tm, folgende, daysBetween(altD, tm.d)); save(); msg = `Gespeichert, auch für ${folgende.length} folgende Termine`;
+      }
+    }
+    closeSheet(); render(); toast(msg);
+  },
   tcopy: () => {
     const tm = saveTermin(); if(!tm) return;
-    const neu = {id: rid(), d: addDays(tm.d, 7), z: tm.z, typ: tm.typ, text: '', ort: tm.ort, posten: tm.posten.map(p => ({id: rid(), pid: p.pid, kid: p.kid, art: p.art, a: p.a, zahl: []}))};
+    const neu = {id: rid(), d: addDays(tm.d, 7), z: tm.z, dauer: tm.dauer, typ: tm.typ, text: '', ort: tm.ort, posten: tm.posten.map(p => ({id: rid(), pid: p.pid, kid: p.kid, art: p.art, a: p.a, zahl: []}))};
     S.termine.push(neu); save(); closeSheet(); U.woche = monday(neu.d); render(); toast(`Für ${WT[dObj(neu.d).getDay()]}, ${dm(neu.d)} eingetragen`);
   },
   tdel: async () => {
-    const hat = D.posten.some(p => (p.zahl||[]).some(z => !vonHand(z)));
-    if(!await frage('Diesen Termin löschen?' + (hat ? ' Zugeordnete Zahlungen werden zu Guthaben.' : ''), 'Löschen', true)) return;
-    S.termine = S.termine.filter(x => x.id !== D.id); save(); closeSheet(); render(); toast('Gelöscht');
+    const tm = S.termine.find(x => x.id === D.id); if(!tm){ closeSheet(); return; }
+    const folgende = tm.serie ? S.termine.filter(x => x.serie === tm.serie && x.id !== tm.id && x.d > tm.d) : [];
+    let weg = [tm];
+    if(folgende.length){
+      const k = await waehle('Dieser Termin gehört zu einer Serie. Was möchtest du löschen?', [{k: 'nur', l: 'Nur diesen'}, {k: 'alle', l: `Auch die ${folgende.length} folgenden`, art: 'danger'}]);
+      if(!k) return; if(k === 'alle') weg = weg.concat(folgende);
+    }
+    const hat = weg.some(x => (x.posten||[]).some(p => (p.zahl||[]).some(z => !vonHand(z))));
+    if(!folgende.length && !await frage('Diesen Termin löschen?' + (hat ? ' Zugeordnete Zahlungen werden zu Guthaben.' : ''), 'Löschen', true)) return;
+    if(folgende.length && hat && !await frage('Zugeordnete Zahlungen vom Konto werden zu Guthaben. Trotzdem löschen?', 'Löschen', true)) return;
+    const ids = new Set(weg.map(x => x.id)); S.termine = S.termine.filter(x => !ids.has(x.id));
+    save(); closeSheet(); render(); toast(weg.length > 1 ? `${weg.length} Termine gelöscht` : 'Gelöscht');
   },
   // Offen
   oauf: el => { U.auf[el.dataset.kid] = !U.auf[el.dataset.kid]; render(); },
@@ -637,6 +798,8 @@ const ACT = {
 };
 // Änderungen in Feldern
 const CHG = {
+  tregel: () => redrawTermin(),
+  tdatum: () => { const i = $('#tSerieInfo'); if(i){ syncD(); i.textContent = serieInfo(); } },
   pPf: el => {
     const p = D.posten[+el.dataset.i], row = el.closest('.pl'), name = el.value.trim(); p._pf = name;
     const kn = row.querySelector('.pKn').value.trim();
@@ -661,6 +824,7 @@ const CHG = {
   },
 };
 const INP = {
+  tanzahl: el => { D._anzahl = el.value; const i = $('#tSerieInfo'); if(i) i.textContent = serieInfo(); },
   ksuche: el => { const q = norm(el.value); $$('.krow').forEach(r => r.style.display = !q || r.dataset.s.includes(q) ? '' : 'none'); },
 };
 document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if(!el) return; const f = ACT[el.dataset.act]; if(f){ e.preventDefault(); f(el, e); } });
@@ -680,20 +844,23 @@ $('#fRestore').addEventListener('change', async e => {
 function demoDaten(){
   const L = leer(); L.demo = true; L.einst.inhaberin = 'Deine Pferdephysio';
   const kd = (id, name, tel, ort, preis, pf) => { L.kundinnen.push({id, name, tel, ort, preis, notiz: '', zahler: []}); pf.forEach(n => L.pferde.push({id: id + n, name: n, kid: id})); };
-  kd('ka', 'Anna Brunner', '079 111 22 33', 'Reitstall Sonnhalde, Berikon', 110, ['Fuego', 'Lucky']);
+  kd('ka', 'Anna Brunner', '079 111 22 33', 'Reitstall Sonnhalde, Hägglingen', 110, ['Fuego', 'Lucky']);
   kd('kc', 'Claudia Meier', '078 222 33 44', 'Hof Eichmatt, Muri', 120, ['Nala']);
   kd('ks', 'Sandra Keller', '076 333 44 55', 'Pensionsstall Moos, Hirzel', 100, ['Merlin']);
   kd('kp', 'Petra Huber', '079 444 55 66', 'Stall Riedhof, Zofingen', 120, ['Amira', 'Balou']);
   kd('kl', 'Lea Frei', '077 555 66 77', 'Weidhof, Maschwanden', 95, ['Sunny']);
   kd('kg', 'Monika Graf', '079 666 77 88', 'Reitanlage Buchrain, Oberfrick', 130, ['Diego']);
   const M = monday(today()), pr = {ka:110, kc:120, ks:100, kp:120, kl:95, kg:130};
-  const T = (off, z, kid, pferde, bar) => L.termine.push({id: rid(), d: addDays(M, off), z, typ: 'beh', text: '', ort: L.kundinnen.find(k => k.id === kid).ort,
+  const T = (off, z, kid, pferde, bar) => L.termine.push({id: rid(), d: addDays(M, off), z, dauer: 60 * pferde.length, typ: 'beh', text: '', ort: L.kundinnen.find(k => k.id === kid).ort,
     posten: pferde.map(n => ({id: rid(), pid: kid + n, kid, art: 'Behandlung', a: pr[kid], zahl: bar ? [{b: 'bar', a: pr[kid], d: addDays(M, off)}] : []}))});
-  const N = (off, z, text) => L.termine.push({id: rid(), d: addDays(M, off), z, typ: 'notiz', text, ort: '', posten: []});
+  const N = (off, z, text, dauer = 60) => L.termine.push({id: rid(), d: addDays(M, off), z, dauer, typ: 'notiz', text, ort: '', posten: []});
+  // Schule als wöchentliche Serie (Donnerstag und Freitag)
+  const SCHULE = (off, z, dauer) => { const serie = rid(); for(let k = 0; k < 7; k++) L.termine.push({id: rid(), d: addDays(M, off + 7 * k), z, dauer, typ: 'notiz', text: 'Schule', ort: '', serie, regel: 'w1', posten: []}); };
+  SCHULE(-18, '08:00', 240); SCHULE(-17, '13:00', 180);
   T(-21, '09:00', 'ka', ['Fuego', 'Lucky']); T(-20, '10:30', 'kc', ['Nala']); T(-18, '14:00', 'kl', ['Sunny'], true); T(-17, '08:00', 'kg', ['Diego']);
   T(-14, '09:00', 'ka', ['Fuego']); T(-13, '13:00', 'kp', ['Amira', 'Balou']); T(-12, '16:00', 'ks', ['Merlin']); T(-10, '17:30', 'kl', ['Sunny'], true);
-  T(-7, '09:00', 'ka', ['Lucky']); T(-6, '10:30', 'kc', ['Nala']); N(-4, '18:30', 'Squash mit Karin'); T(-3, '08:00', 'kg', ['Diego']);
-  T(0, '09:00', 'ka', ['Fuego', 'Lucky']); N(1, '07:30', 'Besprechung Schule'); T(2, '14:00', 'kp', ['Amira']); T(3, '16:30', 'ks', ['Merlin']); T(5, '10:00', 'kl', ['Sunny']);
+  T(-7, '09:00', 'ka', ['Lucky']); T(-6, '10:30', 'kc', ['Nala']); N(-4, '18:30', 'Squash mit Doris', 90); T(-3, '08:00', 'kg', ['Diego']);
+  T(0, '09:00', 'ka', ['Fuego', 'Lucky']); N(1, '07:00', 'Besprechung Schule', 45); T(2, '14:00', 'kp', ['Amira']); T(3, '16:30', 'ks', ['Merlin']); T(5, '10:00', 'kl', ['Sunny']);
   T(7, '09:00', 'ka', ['Fuego']); T(9, '11:00', 'kc', ['Nala']); N(9, '', 'Hufschmied eigenes Pferd');
   return L;
 }
