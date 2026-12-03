@@ -1,0 +1,106 @@
+# iPhone-App bauen und zu TestFlight hochladen. Anleitung: IPHONE.md, Weg B.
+# - Bei jedem Push auf main: nur die Tests, auf Linux (kostet fast keine Minuten).
+# - Von Hand (Actions › iPhone-App › Run workflow): auf einem Mac bauen, signieren, zu TestFlight hochladen.
+#   Ohne Haken bei „Zu TestFlight hochladen“ wird nur ohne Signatur gebaut (prüft, ob alles kompiliert).
+# - Alle zwei Monate automatisch hochladen, damit der TestFlight-Build nie abläuft (läuft sonst nach 90 Tagen ab).
+# Mac-Minuten zählen im Gratis-Kontingent von GitHub ein Mehrfaches, darum läuft der Mac nur bei Bedarf.
+name: iPhone-App
+
+on:
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Zu TestFlight hochladen
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths: ['www/**', 'ios/**', 'test/**', 'package.json', 'package-lock.json', 'capacitor.config.json', '.github/workflows/iphone.yml']
+  schedule:
+    - cron: '0 5 1 */2 *'
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Abhängigkeiten
+        run: npm ci
+
+      - name: Tests
+        run: npm test
+
+  build:
+    needs: test
+    if: github.event_name != 'push'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      HOCHLADEN: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.testflight) }}
+      HAT_SCHLUESSEL: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Abhängigkeiten
+        run: npm ci
+
+      - name: Web-Dateien ins iOS-Projekt kopieren
+        run: npx cap sync ios
+
+      - name: Neuestes Xcode wählen
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|rc|release_candidate' | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+
+      - name: Bauen ohne Signatur
+        if: env.HOCHLADEN != 'true' || env.HAT_SCHLUESSEL != 'true'
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO build
+          echo "Kompiliert ohne Fehler (nicht signiert, nicht hochgeladen)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Hinweis
+        if: env.HOCHLADEN == 'true' && env.HAT_SCHLUESSEL != 'true'
+        run: echo "::warning::Nicht hochgeladen. Es fehlen Secrets (APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8). Siehe IPHONE.md, Weg B."
+
+      - name: Signieren und zu TestFlight hochladen
+        if: env.HOCHLADEN == 'true' && env.HAT_SCHLUESSEL == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD_NR: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd -archivePath build/App.xcarchive \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD_NR" \
+            "${AUTH[@]}" archive
+          sed "s/TEAM_ID/$APPLE_TEAM_ID/" ios/ExportOptions.plist > build/ExportOptions.plist
+          xcodebuild -exportArchive -archivePath build/App.xcarchive -exportOptionsPlist build/ExportOptions.plist \
+            -exportPath build/export "${AUTH[@]}"
+          rm -f "$KEY"
+          echo "Build $BUILD_NR ist hochgeladen. Nach der Verarbeitung (meist 10 bis 30 Minuten) erscheint er in TestFlight." >> "$GITHUB_STEP_SUMMARY"

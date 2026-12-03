@@ -1,0 +1,70 @@
+﻿// Tests für bank.js: node test/bank.test.js
+const B = require('../www/bank.js');
+let ok = 0, bad = 0;
+const eq = (name, got, want) => { const g = JSON.stringify(got), w = JSON.stringify(want); if(g === w) ok++; else { bad++; console.log('✗', name, '\n  erwartet', w, '\n  erhalten', g); } };
+
+// --- CSV im LUKB-Format mit Saldo ---
+const csv = `Buchung;Valuta;Buchungstext;Belastung;Gutschrift;Saldo (CHF)
+03.12.2026;03.12.2026;Gutschrift TWINT von Anna Brunner +41791112233;;220.00;1'520.00
+02.12.2026;02.12.2026;Einkauf Physio-Shop AG;89.50;;1'300.00
+01.12.2026;01.12.2026;Gutschrift Marco Rossi;;100.00;1'389.50`;
+const im = B.detectImport(B.parseCSV(csv), 'auszug.csv');
+const rows = B.importRowsOf(im, 'Privatkonto');
+eq('LUKB erkannt', im.profile, 'lukb');
+eq('3 Buchungen', rows.length, 3);
+eq('Gutschrift', rows[0], {d:'2026-12-03', a:220, t:'Gutschrift TWINT von Anna Brunner', acc:'Privatkonto'});
+eq('Belastung negativ', rows[1].a, -89.5);
+eq('Saldo-Kontrolle', B.saldoCheck(im).bad, 0);
+
+// --- Raiffeisen: eine Spalte „Credit/Debit Amount“ ---
+const rcsv = `IBAN;Booked At;Text;Credit/Debit Amount;Balance;Valuta Date
+CH00;2026-12-03 00:00:00.0;Gutschrift Claudia Meier;120.00;500.00;2026-12-03 00:00:00.0
+CH00;2026-12-02 00:00:00.0;Migros;-45.20;380.00;2026-12-02 00:00:00.0`;
+const rim = B.detectImport(B.parseCSV(rcsv), 'raiffeisen.csv');
+const rr = B.importRowsOf(rim);
+eq('Raiffeisen Beträge', rr.map(x => x.a), [120, -45.2]);
+eq('Raiffeisen Datum', rr[0].d, '2026-12-03');
+
+// --- Doppelte ---
+const dd = B.trenneDoppelte(rows, [rows[0]]);
+eq('Doppelte erkannt', [dd.neu.length, dd.doppelt.length], [2, 1]);
+
+// --- Zuordnung ---
+const S = {
+  kundinnen: [
+    {id:'a', name:'Anna Brunner'}, {id:'c', name:'Claudia Meier'}, {id:'s', name:'Sandra Keller'},
+    {id:'p', name:'Petra Huber'}, {id:'h', name:'Heidi Huber'}, {id:'r', name:'Ruth Graf', zahler:['ueli graf']}],
+  termine: [
+    {id:'t1', d:'2026-11-20', z:'09:00', posten:[{id:'p1', kid:'a', a:110}, {id:'p2', kid:'a', a:110}]},
+    {id:'t2', d:'2026-11-27', z:'09:00', posten:[{id:'p3', kid:'a', a:110}]},
+    {id:'t3', d:'2026-11-25', posten:[{id:'p4', kid:'c', a:120}]},
+    {id:'t4', d:'2026-11-26', posten:[{id:'p5', kid:'s', a:100}]},
+    {id:'t5', d:'2026-11-21', posten:[{id:'p6', kid:'p', a:120}, {id:'p7', kid:'p', a:120}]},
+    {id:'t6', d:'2026-11-22', posten:[{id:'p8', kid:'h', a:90}]},
+    {id:'t7', d:'2026-11-23', posten:[{id:'p9', kid:'r', a:130, zahl:[{b:'bar', a:20}]}]},
+  ]};
+const z = (t, a) => B.zuordnen({d:'2026-12-03', a, t}, S);
+let m = z('Gutschrift TWINT von Anna Brunner', 220);
+eq('Anna: sicher, zwei älteste Posten', [m.stufe, m.kid, m.alloc.map(x => x.o.p.id)], ['sicher', 'a', ['p1','p2']]);
+m = z('Gutschrift TWINT von Anna Brunner', 110);
+eq('Anna 110: ältester einzelner Posten', m.alloc.map(x => x.o.p.id), ['p1']);
+m = z('Gutschrift Marco Rossi', 100);
+eq('Fremder Name, Betrag eindeutig → Vorschlag', [m.stufe, m.kid], ['vorschlag', 's']);
+m = z('Gutschrift Marco Rossi', 120);
+eq('Betrag passt zu zwei Kundinnen → unklar', [m.stufe, m.optionen.sort()], ['unklar', ['c','p']]);
+m = z('Gutschrift Petra Huber', 120);
+eq('Petra: Name eindeutig, ältester Posten', [m.stufe, m.kid, m.alloc.map(x => x.o.p.id)], ['sicher', 'p', ['p6']]);
+m = z('Gutschrift Petra Huber', 200);
+eq('Petra Teilzahlung', [m.stufe, m.alloc.map(x => [x.o.p.id, x.a])], ['vorschlag', [['p6',120],['p7',80]]]);
+m = z('Gutschrift P. Huber', 90);
+eq('Nur Nachname, zwei Hubers → Betrag entscheidet', [m.stufe, m.kid], ['vorschlag', 'h']);
+m = z('Gutschrift TWINT von Ueli Graf', 110);
+eq('Gemerkter Zahler, Restbetrag nach Barzahlung', [m.stufe, m.kid, m.alloc.map(x => x.a)], ['sicher', 'r', [110]]);
+m = z('Gutschrift Schulgemeinde Lohn Dezember', 3200);
+eq('Lohn → unklar', m.stufe, 'unklar');
+eq('Umlaute', B.norm('Müller-Lüdi Zoë'), 'mueller luedi zoe');
+eq('Zahler-Schlüssel', B.zahlerKey('Gutschrift TWINT von Ueli Graf'), 'ueli graf');
+eq('Zahler-Schlüssel ohne TWINT-Vorsatz', B.zahlerKey('TWINT Gutschrift von Lea Frei +41790000000'), 'lea frei');
+
+console.log(bad ? `${bad} Fehler, ${ok} ok` : `Alle ${ok} Tests ok`);
+process.exit(bad ? 1 : 0);

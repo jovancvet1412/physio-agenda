@@ -1,0 +1,9 @@
+{
+  "appId": "ch.physioagenda.app",
+  "appName": "Physio-Agenda",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}

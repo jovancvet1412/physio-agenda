@@ -1,0 +1,692 @@
+/* Physio-Agenda: Oberfläche. Daten bleiben auf dem Gerät (localStorage, auf dem iPhone zusätzlich als Datei, siehe native.js).
+   bank.js liefert Import und Zuordnung. */
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const rid = () => Math.random().toString(36).slice(2,10);
+const fmtA = n => { n = r2(n); return Math.abs(n).toLocaleString('de-CH', {minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2}); };
+const chf = n => (n < -0.004 ? '−' : '') + 'CHF ' + fmtA(n);
+const eqName = (a, b) => norm(a) === norm(b);
+
+/* ---------- Datum ---------- */
+const pad = n => String(n).padStart(2,'0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+const dObj = iso => new Date(iso + 'T12:00:00');
+const addDays = (iso, n) => { const d = dObj(iso); d.setDate(d.getDate() + n); return ymd(d); };
+const monday = iso => addDays(iso, -((dObj(iso).getDay() + 6) % 7));
+const daysBetween = (a, b) => Math.round((dObj(b) - dObj(a)) / 864e5);
+const WT = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
+const MONATE = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const dm = iso => { const p = iso.split('-'); return `${+p[2]}.${+p[1]}.`; };
+const dmy = iso => { const p = iso.split('-'); return `${+p[2]}.${+p[1]}.${p[0]}`; };
+const monatName = ym => { const [y, m] = ym.split('-'); return `${MONATE[+m-1]} ${y}`; };
+function isoWeek(iso){ const d = dObj(iso); d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7); const w1 = new Date(d.getFullYear(), 0, 4, 12); return 1 + Math.round(((d - w1) / 864e5 - 3 + (w1.getDay() + 6) % 7) / 7); }
+const byTime = (a, b) => (a.z || '99:99').localeCompare(b.z || '99:99');
+
+/* ---------- Daten ---------- */
+const KEY = 'physioAgenda.v1';
+const KATEGORIEN = ['Material & Geräte','Weiterbildung','Fahrzeug & Fahrten','Versicherungen','Telefon & Internet','Werbung & Website','Gebühren','Diverses'];
+const VORLAGE = 'Hallo {vorname}\n\nEine kurze Erinnerung: Für {liste} sind noch {betrag} offen.\n\nHerzlichen Dank und liebe Grüsse\n{inhaberin}';
+function leer(){ return {v:1, kundinnen:[], pferde:[], termine:[], tx:[], regeln:{ausgaben:{}, privatEin:{}}, kat:KATEGORIEN.slice(),
+  einst:{inhaberin:'', konto:'Privatkonto', mahnTage:30, ruecklage:0, vorlage:VORLAGE}, sicherung:'', letzterImport:null, demo:false}; }
+function ladeDaten(raw){
+  const s = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if(!s || s.v !== 1 || !Array.isArray(s.termine)) return null;
+  const L = leer();
+  return Object.assign(L, s, {einst: Object.assign(L.einst, s.einst || {}), regeln: Object.assign(L.regeln, s.regeln || {})});
+}
+let S = null;
+try{ S = ladeDaten(localStorage.getItem(KEY)); }catch(e){}
+if(!S) S = leer();
+function save(){
+  S.geaendert = new Date().toISOString();
+  const text = JSON.stringify(S);
+  try{ localStorage.setItem(KEY, text); }catch(e){ if(!Nativ.aktiv) toast('Speichern fehlgeschlagen. Ist der Speicher voll?'); }
+  if(Nativ.aktiv) Nativ.speichern(text);
+}
+if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+const U = {tab:'agenda', woche: monday(today()), monat: today().slice(0,7), auf:{}, mehr:false, privat:false};
+let D = null;   // Entwurf im Bearbeiten-Blatt
+
+/* ---------- Nachschlagen ---------- */
+const K = id => S.kundinnen.find(k => k.id === id);
+const P = id => S.pferde.find(p => p.id === id);
+const pferdeVon = kid => S.pferde.filter(p => p.kid === kid);
+const vorname = k => String(k && k.name || '').split(' ')[0];
+const sortName = (a, b) => a.name.localeCompare(b.name, 'de');
+function letzterPreis(pid){
+  let best = null;
+  S.termine.forEach(tm => (tm.posten||[]).forEach(p => { if(p.pid === pid && +p.a > 0 && (!best || tm.d > best.d)) best = {d: tm.d, a: +p.a}; }));
+  return best ? best.a : null;
+}
+function postenName(p){ const h = p.pid && P(p.pid); return h ? h.name : (p.art && p.art !== 'Behandlung' ? p.art : (K(p.kid) || {}).name || 'Behandlung'); }
+function zugeteilt(){
+  const m = {};
+  S.termine.forEach(tm => (tm.posten||[]).forEach(p => (p.zahl||[]).forEach(z => { if(z.b !== 'bar') m[z.b] = r2((m[z.b]||0) + z.a); })));
+  return m;
+}
+function guthaben(){
+  const zu = zugeteilt(), g = {};
+  S.tx.filter(t => t.st === 'zu' && t.kid && t.a > 0).sort((a, b) => a.d.localeCompare(b.d)).forEach(t => {
+    const rest = r2(t.a - (zu[t.id] || 0)); if(rest > 0.004) (g[t.kid] = g[t.kid] || []).push({tx: t, rest});
+  });
+  return g;
+}
+function offenFaellig(){
+  const m = {}, t = today();
+  offenePosten(S).filter(o => o.d <= t).forEach(o => {
+    const x = m[o.kid] = m[o.kid] || {kid: o.kid, sum: 0, list: []};
+    x.sum = r2(x.sum + o.offen); x.list.push(o);
+  });
+  return Object.values(m).sort((a, b) => a.list[0].d.localeCompare(b.list[0].d));
+}
+
+/* ---------- Kleinigkeiten ---------- */
+let toastT;
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2800); }
+function openSheet(title, html){ $('#stitle').textContent = title; $('#sbody').innerHTML = html; $('#sheet').classList.remove('hidden'); $('#sbody').scrollTop = 0; document.body.style.overflow = 'hidden'; }
+function closeSheet(){ $('#sheet').classList.add('hidden'); document.body.style.overflow = ''; D = null; }
+/* Datei weitergeben: im Browser herunterladen, auf dem iPhone das Teilen-Menü öffnen. true = erledigt, false = abgebrochen. */
+async function download(name, text, type){
+  if(Nativ.aktiv){
+    try{ return await Nativ.teilen(name, text); }catch(e){ toast('Die Datei konnte nicht erstellt werden.'); return false; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  return true;
+}
+/* Rückfrage mit deutschen Knöpfen (auf dem iPhone zeigt confirm() „Cancel“ und „Ok“). */
+function frage(text, ja = 'OK', gefahr = false){
+  return new Promise(res => {
+    const d = document.createElement('div'); d.className = 'frage';
+    d.innerHTML = `<div class="box" role="alertdialog" aria-modal="true"><p>${esc(text)}</p><div class="btns"><button class="btn" data-f="0">Abbrechen</button><button class="btn ${gefahr ? 'danger' : 'primary'}" data-f="1">${esc(ja)}</button></div></div>`;
+    d.addEventListener('click', e => {
+      const b = e.target.closest('[data-f]'); if(!b && e.target !== d) return;
+      e.stopPropagation(); d.remove(); res(!!b && b.dataset.f === '1');
+    });
+    document.body.appendChild(d); d.querySelector('[data-f="1"]').focus();
+  });
+}
+function updateDatalists(){
+  $('#dlPferde').innerHTML = S.pferde.slice().sort(sortName).map(p => `<option value="${esc(p.name)}">${esc((K(p.kid)||{}).name || '')}</option>`).join('');
+  $('#dlKundinnen').innerHTML = S.kundinnen.slice().sort(sortName).map(k => `<option value="${esc(k.name)}">`).join('');
+  $('#dlOrte').innerHTML = [...new Set([...S.kundinnen.map(k => k.ort), ...S.termine.map(t => t.ort)].filter(Boolean))].sort().map(o => `<option value="${esc(o)}">`).join('');
+}
+
+/* =================== Ansichten =================== */
+function render(){
+  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === U.tab));
+  const kb = $('#tabs [data-tab=konto]'), n = S.tx.filter(t => t.st === 'neu').length;
+  let bd = kb.querySelector('.badge'); if(!bd){ bd = document.createElement('span'); bd.className = 'badge'; kb.appendChild(bd); }
+  bd.textContent = n; bd.style.display = n ? '' : 'none';
+  const V = VIEWS[U.tab];
+  $('#title').textContent = V.title; $('#hact').innerHTML = V.action ? V.action() : ''; $('#main').innerHTML = V.render();
+  updateDatalists();
+}
+const VIEWS = {
+  agenda: {title:'Agenda', action: () => `<button class="hbtn" data-act="tnew">+ Termin</button>`, render: viewAgenda},
+  offen: {title:'Offen', render: viewOffen},
+  konto: {title:'Konto', render: viewKonto},
+  uebersicht: {title:'Übersicht', action: () => `<button class="hbtn ghost" data-act="einst">Einstellungen</button>`, render: viewUebersicht},
+  kundinnen: {title:'Kundinnen', action: () => `<button class="hbtn" data-act="knew">+ Neu</button>`, render: viewKundinnen},
+};
+
+/* ---------- Agenda ---------- */
+function terminTitel(tm){
+  if(tm.typ === 'notiz') return tm.text || 'Notiz';
+  return [...new Set((tm.posten||[]).map(postenName))].join(', ') || tm.text || 'Behandlung';
+}
+function terminSub(tm){
+  const ks = [...new Set((tm.posten||[]).map(p => p.kid).filter(Boolean))].map(id => (K(id)||{}).name).filter(Boolean);
+  return [ks.join(', '), tm.ort].filter(Boolean).join(' · ');
+}
+function terminChip(tm){
+  const ps = (tm.posten||[]).filter(p => +p.a > 0); if(!ps.length) return '';
+  const total = r2(ps.reduce((s, p) => s + +p.a, 0)), offen = r2(ps.reduce((s, p) => s + Math.max(0, +p.a - bezahltVon(p)), 0));
+  if(offen <= 0.004) return `<span class="chip ok">✓ ${fmtA(total)}</span>`;
+  if(tm.d > today()) return `<span class="chip info">${fmtA(total)}</span>`;
+  const late = daysBetween(tm.d, today()) > S.einst.mahnTage;
+  return `<span class="chip ${late ? 'late' : 'open'}">${offen < total ? 'noch ' : ''}${fmtA(offen)}</span>`;
+}
+function viewAgenda(){
+  const mo = U.woche, t = today();
+  let h = '';
+  if(!S.termine.length && !S.kundinnen.length) h += `<div class="card"><b>Willkommen!</b><p class="mut" style="margin:6px 0 0">Mit <b>+</b> trägst du einen Termin ein. Neue Pferde und Kundinnen legt die App dabei gleich mit an. Wenn du zuerst sehen möchtest, wie alles zusammenspielt, lade die Beispieldaten.</p><div class="btns"><button class="btn primary" data-act="demo">Beispieldaten ansehen</button></div></div>`;
+  h += `<div class="weekbar"><button data-act="wk" data-n="-7" aria-label="Woche zurück">‹</button><div class="t"><b>Woche ${isoWeek(mo)}</b><span>${dm(mo)} – ${dmy(addDays(mo, 6))}</span></div><button data-act="wk" data-n="7" aria-label="Woche vor">›</button></div>`;
+  if(mo !== monday(t)) h += `<div style="text-align:center;margin:-4px 0 10px"><button class="btn small" data-act="heute">Zur aktuellen Woche</button></div>`;
+  let woche = 0;
+  for(let i = 0; i < 7; i++){
+    const d = addDays(mo, i), evs = S.termine.filter(x => x.d === d).sort(byTime);
+    const sum = r2(evs.reduce((s, tm) => s + (tm.posten||[]).reduce((a, p) => a + (+p.a || 0), 0), 0)); woche += sum;
+    h += `<section class="day${d === t ? ' today' : ''}"><div class="dh"><b>${WT[dObj(d).getDay()]}, ${dm(d)}</b>${sum ? `<span class="daysum num">${chf(sum)}</span>` : ''}<button class="add" data-act="tnew" data-d="${d}" aria-label="Termin am ${dm(d)} hinzufügen">+</button></div>`;
+    evs.forEach(tm => {
+      const note = tm.typ === 'notiz', sub = note ? '' : terminSub(tm);
+      h += `<div class="ev${note ? ' note' : ''}" data-act="tedit" data-id="${tm.id}"><div class="tm">${esc(tm.z || '')}</div><div class="bd"><b>${esc(terminTitel(tm))}</b>${sub ? `<span class="small mut">${esc(sub)}</span>` : ''}${!note && tm.text ? `<span class="small mut">${esc(tm.text)}</span>` : ''}</div><div class="st">${note ? '' : terminChip(tm)}</div></div>`;
+    });
+    h += `</section>`;
+  }
+  if(woche) h += `<p class="small mut" style="text-align:center">Behandlungen diese Woche: ${chf(woche)}</p>`;
+  return h;
+}
+
+/* ---------- Offen ---------- */
+function viewOffen(){
+  const list = offenFaellig(), g = guthaben(), mahn = S.einst.mahnTage, t = today();
+  const total = r2(list.reduce((s, x) => s + x.sum, 0));
+  const spaet = r2(list.reduce((s, x) => s + x.list.filter(o => daysBetween(o.d, t) > mahn).reduce((a, o) => a + o.offen, 0), 0));
+  let h = `<div class="kpi"><div class="card"><div class="l">Offen</div><div class="v">${chf(total)}</div><div class="small mut">${list.length} ${list.length === 1 ? 'Kundin' : 'Kundinnen'}</div></div><div class="card"><div class="l">Länger als ${mahn} Tage</div><div class="v ${spaet ? 'neg' : ''}">${chf(spaet)}</div><div class="small mut">zum Erinnern</div></div></div>`;
+  if(!list.length) h += `<div class="card empty">Alle bisherigen Behandlungen sind bezahlt ✓</div>`;
+  list.forEach(x => {
+    const k = K(x.kid) || {name:'?'}, alt = daysBetween(x.list[0].d, t), auf = U.auf[x.kid], gh = g[x.kid];
+    const ghSum = gh ? r2(gh.reduce((s, y) => s + y.rest, 0)) : 0;
+    h += `<div class="card"><div class="row" data-act="oauf" data-kid="${x.kid}" style="cursor:pointer"><div class="grow"><b>${esc(k.name)}</b><div class="small mut">${x.list.length} ${x.list.length === 1 ? 'Behandlung' : 'Behandlungen'} · ${alt === 0 ? 'von heute' : `älteste vor ${alt} ${alt === 1 ? 'Tag' : 'Tagen'}`}${ghSum ? ` · Guthaben ${chf(ghSum)}` : ''}</div></div><span class="chip ${alt > mahn ? 'late' : 'open'}">${chf(x.sum)}</span></div>`;
+    if(auf) h += `<div class="list" style="margin-top:8px">` + x.list.map(o => `<div class="row"><div class="grow">${dm(o.d)} · ${esc(postenName(o.p))}${o.offen < +o.p.a ? ` <span class="small mut">(Rest von ${fmtA(o.p.a)})</span>` : ''}</div><span class="num">${fmtA(o.offen)}</span><button class="btn small" data-act="obar" data-tid="${o.tm.id}" data-pid="${o.p.id}">Bar</button></div>`).join('') + `</div>`;
+    h += `<div class="btns">${auf ? '' : `<button class="btn small" data-act="oauf" data-kid="${x.kid}">Details</button>`}<button class="btn small" data-act="kbar" data-kid="${x.kid}">Alles bar bezahlt</button><button class="btn small primary" data-act="erinnern" data-kid="${x.kid}">Erinnern</button>${ghSum ? `<button class="btn small" data-act="gverr" data-kid="${x.kid}">Guthaben verrechnen</button>` : ''}</div></div>`;
+  });
+  const nurGuthaben = Object.keys(g).filter(kid => !list.some(x => x.kid === kid));
+  if(nurGuthaben.length){
+    h += `<h2>Guthaben</h2><div class="card list">` + nurGuthaben.map(kid => `<div class="row"><div class="grow">${esc((K(kid)||{}).name || '?')}</div><span class="num pos">${chf(g[kid].reduce((s, y) => s + y.rest, 0))}</span></div>`).join('') + `</div><p class="small mut">Guthaben entsteht, wenn jemand mehr oder im Voraus bezahlt. Es wird mit der nächsten Behandlung verrechnet, sobald du „Guthaben verrechnen“ tippst.</p>`;
+  }
+  return h;
+}
+
+/* ---------- Konto ---------- */
+function importInfo(){
+  const L = S.letzterImport; if(!L) return '';
+  let s = `<div class="small mut" style="margin-top:8px">Zuletzt am ${dmy(L.am)}: ${L.neu} neue Buchungen${L.doppelt ? `, ${L.doppelt} schon vorhanden` : ''}, ${L.auto} automatisch erledigt.</div>`;
+  if(L.saldo) s += L.saldo.bad
+    ? `<div class="small warn" style="margin-top:4px">⚠ Saldo-Kontrolle: ${L.saldo.bad} von ${L.saldo.n} Buchungen passen nicht zum Kontostand. Fehlen Zeilen in der Datei?</div>`
+    : `<div class="small pos" style="margin-top:4px">✓ Saldo-Kontrolle: Alle Buchungen passen. Kontostand am ${dm(L.saldo.d)}: ${chf(L.saldo.v)}</div>`;
+  return s;
+}
+function postenListe(alloc){ return alloc.map(x => `${esc(postenName(x.o.p))} ${dm(x.o.d)} (${fmtA(x.a)})`).join(', '); }
+function kundinOptionen(leerText){ return `<option value="">${leerText}</option>` + S.kundinnen.slice().sort(sortName).map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join(''); }
+function txEinCard(t){
+  const m = zuordnen(t, S), key = zahlerKey(t.t);
+  let sugg;
+  if(m.kid) sugg = `<div class="sugg">→ <b>${esc(kundinName(S, m.kid))}</b>${m.alloc.length ? ': ' + postenListe(m.alloc) : ''}<div class="small mut">${esc(m.grund)}</div></div>`;
+  else sugg = `<div class="sugg unklar">${esc(m.grund)}${m.optionen.length ? ' (' + m.optionen.map(id => esc(kundinName(S, id))).join(', ') + ')' : ''}. Wähle die Kundin oder markiere die Zahlung als privat.</div>`;
+  return `<div class="card tx"><div class="top"><span>${dmy(t.d)}</span><b class="num pos">+${fmtA(t.a)}</b></div><div class="txt">${esc(t.t)}</div>${sugg}
+    <div class="btns">${m.kid ? `<button class="btn small primary" data-act="txok" data-id="${t.id}">Bestätigen</button>` : ''}<select class="btn small" data-chg="txkundin" data-id="${t.id}">${kundinOptionen(m.kid ? 'Andere Kundin …' : 'Kundin wählen …')}</select><button class="btn small" data-act="txpriv" data-id="${t.id}">Privat</button><button class="btn small" data-act="txges" data-id="${t.id}">Geschäftlich ohne Termin</button></div>
+    ${key ? `<label class="chk"><input type="checkbox" id="merk-${t.id}" checked> „${esc(key)}“ merken</label>` : ''}</div>`;
+}
+function txAusCard(t){
+  const key = payeeKey(t.t);
+  return `<div class="card tx"><div class="top"><span>${dmy(t.d)}</span><b class="num">−${fmtA(t.a)}</b></div><div class="txt">${esc(t.t)}</div>
+    <div class="btns"><select class="btn small" id="kat-${t.id}">${S.kat.map(k => `<option>${esc(k)}</option>`).join('')}</select><button class="btn small primary" data-act="exges" data-id="${t.id}">Geschäftlich</button><button class="btn small" data-act="expriv" data-id="${t.id}">Privat</button></div>
+    ${key ? `<label class="chk"><input type="checkbox" id="merk-${t.id}" checked> Für „${esc(key)}“ merken</label>` : ''}</div>`;
+}
+function txDoneRow(t, zu){
+  let label;
+  if(t.st === 'zu'){ const rest = r2(t.a - (zu[t.id] || 0)); label = `→ ${esc(kundinName(S, t.kid))}${rest > 0.004 ? ` · Guthaben ${fmtA(rest)}` : ''}`; }
+  else if(t.st === 'ges') label = t.a > 0 ? 'Geschäftlich, ohne Termin' : `Geschäftlich · ${esc(t.kat || 'Diverses')}`;
+  else label = 'Privat';
+  return `<div class="row"><div class="grow"><div class="small mut">${dmy(t.d)} · ${label}${t.acc === 'Bar' ? ' · bar' : ''}</div><div>${esc(t.t)}</div></div><b class="num ${t.a > 0 ? 'pos' : ''}">${t.a > 0 ? '+' : '−'}${fmtA(t.a)}</b><button class="btn small" data-act="txundo" data-id="${t.id}" aria-label="Rückgängig">↺</button></div>`;
+}
+function viewKonto(){
+  const ein = S.tx.filter(t => t.st === 'neu' && t.a > 0).sort((a, b) => a.d.localeCompare(b.d));
+  const aus = S.tx.filter(t => t.st === 'neu' && t.a < 0).sort((a, b) => a.d.localeCompare(b.d));
+  let h = `<div class="card"><b>Kontoauszug einlesen</b><div class="small mut">CSV- oder Excel-Datei aus dem E-Banking. Doppelte Buchungen erkennt die App selbst.</div>${importInfo()}
+    <div class="btns"><button class="btn primary" data-act="import">Datei wählen</button><button class="btn" data-act="barausgabe">+ Barausgabe</button>${ein.length ? `<button class="btn" data-act="nochmal">Erneut zuordnen</button>` : ''}${S.demo ? `<button class="btn" data-act="demoimport">Beispiel-Auszug</button>` : ''}</div></div>`;
+  if(ein.length) h += `<h2>Zahlungen prüfen (${ein.length})</h2>` + ein.map(txEinCard).join('');
+  if(aus.length) h += `<h2>Ausgaben prüfen (${aus.length})</h2><p class="small mut" style="margin:-4px 4px 8px">Weil alles über das Privatkonto läuft: Geschäftliches markieren, der Rest ist privat. Mit „merken“ macht die App das nächstes Mal selbst.</p>` + aus.map(txAusCard).join('') + `<div class="btns" style="margin:0 0 10px"><button class="btn" data-act="restprivat">Alle übrigen Ausgaben privat</button></div>`;
+  if(!ein.length && !aus.length && S.tx.length) h += `<div class="card empty">Alles zugeordnet ✓</div>`;
+  const zu = zugeteilt();
+  const done = S.tx.filter(t => t.st !== 'neu' && (U.privat || t.st !== 'priv')).sort((a, b) => b.d.localeCompare(a.d));
+  if(S.tx.some(t => t.st !== 'neu')){
+    h += `<h2>Erledigt</h2>` + (done.length ? `<div class="card list">${done.slice(0, U.mehr ? 1000 : 25).map(t => txDoneRow(t, zu)).join('')}</div>` : '');
+    h += `<div class="btns" style="margin-top:0">${done.length > 25 && !U.mehr ? `<button class="btn small" data-act="mehr">Alle anzeigen</button>` : ''}<button class="btn small" data-act="privzeigen">${U.privat ? 'Private ausblenden' : 'Private anzeigen'}</button></div>`;
+  }
+  return h;
+}
+
+/* ---------- Übersicht ---------- */
+function einnahmenIn(pre){
+  let konto = 0, bar = 0, ohne = 0;
+  S.tx.forEach(t => { if(t.a > 0 && t.d.startsWith(pre)){ if(t.st === 'zu') konto += t.a; else if(t.st === 'ges') ohne += t.a; } });
+  S.termine.forEach(tm => (tm.posten||[]).forEach(p => (p.zahl||[]).forEach(z => { if(z.b === 'bar' && z.d.startsWith(pre)) bar += z.a; })));
+  return {konto: r2(konto), bar: r2(bar), ohne: r2(ohne), total: r2(konto + bar + ohne)};
+}
+function ausgabenIn(pre){
+  const by = {}; let total = 0;
+  S.tx.forEach(t => { if(t.a < 0 && t.st === 'ges' && t.d.startsWith(pre)){ const k = t.kat || 'Diverses'; by[k] = r2((by[k] || 0) - t.a); total -= t.a; } });
+  return {total: r2(total), by};
+}
+function leistungIn(pre){
+  let n = 0, wert = 0, offen = 0;
+  S.termine.forEach(tm => { if(tm.d.startsWith(pre) && tm.typ !== 'notiz') (tm.posten||[]).forEach(p => { if(+p.a > 0){ n++; wert += +p.a; offen += Math.max(0, +p.a - bezahltVon(p)); } }); });
+  return {n, wert: r2(wert), offen: r2(offen)};
+}
+function viewUebersicht(){
+  const ym = U.monat, y = ym.slice(0,4), e = einnahmenIn(ym), a = ausgabenIn(ym), l = leistungIn(ym);
+  const offenTotal = r2(offenFaellig().reduce((s, x) => s + x.sum, 0));
+  const res = r2(e.total - a.total);
+  let h = `<div class="weekbar"><button data-act="mon" data-n="-1" aria-label="Monat zurück">‹</button><div class="t"><b>${monatName(ym)}</b></div><button data-act="mon" data-n="1" aria-label="Monat vor">›</button></div>`;
+  const alt = S.sicherung ? daysBetween(S.sicherung, today()) : null;
+  if((S.termine.length || S.tx.length) && (alt === null || alt > (Nativ.aktiv ? 30 : 14))) h += `<div class="card" style="border-color:var(--warn)"><b class="warn">Sicherung</b><div class="small mut">${alt === null ? 'Es gibt noch keine Sicherung.' : `Die letzte Sicherung ist ${alt} Tage alt.`} ${Nativ.aktiv ? 'Die täglichen Kopien liegen nur auf diesem iPhone. Speichere eine Sicherung in iCloud Drive.' : 'Die Daten liegen nur auf diesem Gerät.'}</div><div class="btns"><button class="btn small primary" data-act="backup">Jetzt sichern</button></div></div>`;
+  h += `<div class="kpi">
+    <div class="card"><div class="l">Eingenommen</div><div class="v pos">${chf(e.total)}</div></div>
+    <div class="card"><div class="l">Ausgaben</div><div class="v">${chf(a.total)}</div></div>
+    <div class="card"><div class="l">Ergebnis</div><div class="v ${res < 0 ? 'neg' : ''}">${chf(res)}</div></div>
+    <div class="card"><div class="l">Offen (alle Monate)</div><div class="v ${offenTotal ? 'warn' : ''}">${chf(offenTotal)}</div></div></div>`;
+  h += `<div class="card"><b>Behandlungen im ${MONATE[+ym.slice(5)-1]}</b><div class="list" style="margin-top:6px">
+    <div class="row"><span class="grow">Anzahl</span><span class="num">${l.n}</span></div>
+    <div class="row"><span class="grow">Wert</span><span class="num">${chf(l.wert)}</span></div>
+    <div class="row"><span class="grow">davon noch nicht bezahlt</span><span class="num ${l.offen ? 'warn' : ''}">${chf(l.offen)}</span></div></div></div>`;
+  h += `<div class="card"><b>Eingenommen</b><div class="list" style="margin-top:6px">
+    <div class="row"><span class="grow">Überweisung und Twint</span><span class="num">${chf(e.konto)}</span></div>
+    <div class="row"><span class="grow">Bar</span><span class="num">${chf(e.bar)}</span></div>
+    ${e.ohne ? `<div class="row"><span class="grow">Geschäftlich ohne Termin</span><span class="num">${chf(e.ohne)}</span></div>` : ''}</div></div>`;
+  const kats = Object.entries(a.by).sort((x, z) => z[1] - x[1]), max = kats.length ? kats[0][1] : 0;
+  h += `<div class="card"><b>Ausgaben nach Kategorie</b>${kats.length ? `<div class="list" style="margin-top:6px">${kats.map(([k, v]) => `<div><div class="row"><span class="grow">${esc(k)}</span><span class="num">${chf(v)}</span></div><div class="bar"><i style="width:${Math.max(3, v / max * 100)}%"></i></div></div>`).join('')}</div>` : `<div class="small mut" style="margin-top:4px">Keine geschäftlichen Ausgaben in diesem Monat.</div>`}</div>`;
+  const ej = einnahmenIn(y), aj = ausgabenIn(y), rj = r2(ej.total - aj.total), pct = +S.einst.ruecklage || 0;
+  h += `<h2>Jahr ${y}</h2><div class="card list">
+    <div class="row"><span class="grow">Eingenommen</span><span class="num pos">${chf(ej.total)}</span></div>
+    <div class="row"><span class="grow">Ausgaben</span><span class="num">${chf(aj.total)}</span></div>
+    <div class="row"><b class="grow">Ergebnis</b><b class="num">${chf(rj)}</b></div>
+    ${pct ? `<div class="row"><span class="grow">Rücklage Steuern & AHV (${fmtA(pct)} %)</span><span class="num">${chf(Math.max(0, rj) * pct / 100)}</span></div>` : ''}</div>
+    <div class="btns" style="margin-top:0"><button class="btn small" data-act="export" data-y="${y}">Jahresliste ${y} exportieren (CSV)</button></div>`;
+  if(!pct) h += `<p class="small mut">Tipp: In den Einstellungen kannst du einen Prozentsatz für die Rücklage (Steuern und AHV) eintragen. Den Satz legst du am besten mit deiner Treuhänderin fest.</p>`;
+  return h;
+}
+
+/* ---------- Kundinnen ---------- */
+function viewKundinnen(){
+  if(!S.kundinnen.length) return `<div class="card empty">Noch keine Kundinnen. Lege sie mit „+ Neu“ an, oder trag einfach einen Termin ein: Neue Pferde und Besitzerinnen entstehen dabei von selbst.</div>`;
+  const om = {}; offenFaellig().forEach(x => om[x.kid] = x.sum);
+  return `<label class="f" style="margin:0 0 10px"><input type="search" placeholder="Suchen (Name, Pferd, Ort)" data-inp="ksuche"></label>` +
+    S.kundinnen.slice().sort(sortName).map(k => {
+      const pf = pferdeVon(k.id).map(p => p.name).join(', ');
+      return `<div class="card krow" data-act="kedit" data-id="${k.id}" data-s="${esc(norm([k.name, pf, k.ort].join(' ')))}" style="cursor:pointer"><div class="row"><div class="grow"><b>${esc(k.name)}</b><div class="small mut">${esc([pf, k.ort].filter(Boolean).join(' · ') || 'noch kein Pferd')}</div></div>${om[k.id] ? `<span class="chip open">${fmtA(om[k.id])}</span>` : ''}</div></div>`;
+    }).join('');
+}
+
+/* =================== Blätter =================== */
+/* ---------- Termin ---------- */
+function postenEntwurf(p){ return Object.assign({id: rid(), pid: null, kid: null, art: 'Behandlung', a: '', zahl: []}, p, {_pf: p && p.pid && P(p.pid) ? P(p.pid).name : '', _kn: p && p.kid && K(p.kid) ? K(p.kid).name : ''}); }
+function terminSheet(id, d){
+  if(id){ const tm = S.termine.find(x => x.id === id); if(!tm) return; D = JSON.parse(JSON.stringify(tm)); D.posten = (D.posten||[]).map(postenEntwurf); D._neu = false; }
+  else D = {id: rid(), d: d || (U.woche === monday(today()) ? today() : U.woche), z: '', typ: 'beh', text: '', ort: '', posten: [postenEntwurf()], _neu: true};
+  openSheet(D._neu ? 'Neuer Termin' : 'Termin', terminForm());
+}
+function zahlText(p){
+  return (p.zahl||[]).map(z => z.b === 'bar' ? `bar ${fmtA(z.a)} am ${dm(z.d)}` : `${fmtA(z.a)} über Konto am ${dm(z.d)}`).join(', ');
+}
+function terminForm(){
+  const beh = D.typ === 'beh';
+  let h = `<div class="r2"><label class="f">Datum<input type="date" id="tD" value="${D.d}"></label><label class="f">Zeit<input type="time" id="tZ" value="${esc(D.z)}"></label></div>
+    <div class="seg"><button data-act="ttyp" data-typ="beh" class="${beh ? 'on' : ''}">Behandlung</button><button data-act="ttyp" data-typ="notiz" class="${beh ? '' : 'on'}">Notiz / Privat</button></div>`;
+  if(beh){
+    D.posten.forEach((p, i) => {
+      const a = parseNum(p.a) || 0, bez = bezahltVon(p), offen = r2(a - bez), hatBar = (p.zahl||[]).some(z => z.b === 'bar');
+      h += `<div class="pl" data-i="${i}">
+        <input class="pPf" list="dlPferde" placeholder="Pferd" value="${esc(p._pf)}" data-chg="pPf" data-i="${i}" autocomplete="off">
+        <input class="pKn" list="dlKundinnen" placeholder="Besitzerin (zahlt)" value="${esc(p._kn)}" data-chg="pKn" data-i="${i}" autocomplete="off">
+        <div class="r2"><input class="pArt" list="dlArten" placeholder="Leistung" value="${esc(p.art)}"><input class="pA" type="number" inputmode="decimal" step="0.05" min="0" placeholder="CHF" value="${p.a === '' ? '' : esc(p.a)}"></div>
+        <div class="pst"><span class="small ${bez ? (offen <= 0.004 ? 'pos' : 'warn') : 'mut'}">${bez ? (offen <= 0.004 ? '✓ bezahlt: ' : 'teilweise: ') + zahlText(p) : (a ? 'noch nicht bezahlt' : '')}</span><span class="grow"></span>
+          ${offen > 0.004 ? `<button class="btn small" data-act="pbar" data-i="${i}">Bar bezahlt</button>` : ''}${hatBar ? `<button class="btn small" data-act="pbarweg" data-i="${i}">Bar rückgängig</button>` : ''}
+          ${D.posten.length > 1 ? `<button class="btn small danger" data-act="pdel" data-i="${i}">Entfernen</button>` : ''}</div></div>`;
+    });
+    h += `<div class="btns"><button class="btn" data-act="padd">+ weiteres Pferd</button></div>
+      <label class="f">Ort / Stall<input id="tOrt" list="dlOrte" value="${esc(D.ort)}" autocomplete="off"></label>`;
+  }
+  h += `<label class="f">${beh ? 'Bemerkung' : 'Text'}<textarea id="tText" placeholder="${beh ? 'z.B. Befund, Hinweise für das nächste Mal' : 'z.B. Squash mit Karin'}">${esc(D.text)}</textarea></label>
+    <div class="btns"><button class="btn primary" data-act="tsave">Speichern</button>${D._neu ? '' : `${beh ? '<button class="btn" data-act="tcopy">In 1 Woche wieder</button>' : ''}<button class="btn danger" data-act="tdel">Löschen</button>`}</div>`;
+  return h;
+}
+function syncD(){
+  if(!D) return;
+  D.d = $('#tD').value; D.z = $('#tZ').value; D.text = $('#tText').value;
+  if(D.typ === 'beh'){
+    D.ort = $('#tOrt').value;
+    $$('#sbody .pl').forEach(el => { const p = D.posten[+el.dataset.i]; p._pf = el.querySelector('.pPf').value; p._kn = el.querySelector('.pKn').value; p.art = el.querySelector('.pArt').value; p.a = el.querySelector('.pA').value; });
+  }
+}
+function redrawTermin(){ syncD(); const st = $('#sbody').scrollTop; $('#sbody').innerHTML = terminForm(); $('#sbody').scrollTop = st; }
+function saveTermin(){
+  syncD();
+  if(!D.d) { toast('Bitte ein Datum wählen.'); return null; }
+  const tm = {id: D.id, d: D.d, z: D.z, typ: D.typ, text: D.text.trim(), ort: (D.ort || '').trim(), posten: []};
+  if(D.typ === 'notiz'){
+    if(!tm.text){ toast('Bitte einen Text eingeben.'); return null; }
+    if(D.posten.some(p => (p.zahl||[]).length)){ toast('Dieser Termin hat Zahlungen. Bitte zuerst im Konto rückgängig machen.'); return null; }
+  } else {
+    const rows = D.posten.filter(p => p._pf.trim() || p._kn.trim() || parseNum(p.a));
+    for(const p of rows){
+      const pf = p._pf.trim(), kn = p._kn.trim();
+      const known = pf && S.pferde.find(h => eqName(h.name, pf) && (!kn || eqName((K(h.kid)||{}).name, kn)));
+      if(!kn && !known){ toast(pf ? `Wem gehört „${pf}“? Bitte die Besitzerin eintragen.` : 'Bitte Pferd oder Besitzerin eintragen.'); return null; }
+    }
+    for(const p of rows){
+      const pf = p._pf.trim(), kn = p._kn.trim();
+      let k = kn ? S.kundinnen.find(x => eqName(x.name, kn)) : null;
+      let horse = pf ? S.pferde.find(h => eqName(h.name, pf) && (!k || h.kid === k.id)) : null;
+      if(!k && horse) k = K(horse.kid);
+      if(!k){ k = {id: rid(), name: kn, tel: '', ort: tm.ort, preis: parseNum(p.a) || '', notiz: '', zahler: []}; S.kundinnen.push(k); }
+      if(pf && !horse){ horse = {id: rid(), name: pf, kid: k.id}; S.pferde.push(horse); }
+      if(!k.ort && tm.ort) k.ort = tm.ort;
+      tm.posten.push({id: p.id, pid: horse ? horse.id : null, kid: k.id, art: (p.art || '').trim() || 'Behandlung', a: r2(parseNum(p.a) || 0), zahl: p.zahl || []});
+    }
+  }
+  const i = S.termine.findIndex(x => x.id === tm.id);
+  if(i >= 0) S.termine[i] = tm; else S.termine.push(tm);
+  save();
+  return tm;
+}
+
+/* ---------- Kundin ---------- */
+function kundinSheet(id){
+  const k = id ? K(id) : null;
+  D = {id: k ? k.id : rid(), _neu: !k, name: k ? k.name : '', tel: k ? k.tel : '', ort: k ? k.ort : '', preis: k ? k.preis : '', notiz: k ? k.notiz : '',
+       zahler: k ? (k.zahler||[]).slice() : [], pferde: k ? pferdeVon(k.id).map(p => ({id: p.id, name: p.name})) : [{id: rid(), name: ''}]};
+  openSheet(k ? k.name : 'Neue Kundin', kundinForm());
+}
+function kundinForm(){
+  const k = !D._neu && K(D.id);
+  let h = `<label class="f">Name<input id="kName" value="${esc(D.name)}" autocomplete="off"></label>
+    <div class="r2"><label class="f">Telefon<input id="kTel" type="tel" value="${esc(D.tel)}"></label><label class="f">Üblicher Preis (CHF)<input id="kPreis" type="number" inputmode="decimal" step="0.05" value="${esc(D.preis)}"></label></div>
+    <label class="f">Ort / Stall<input id="kOrt" list="dlOrte" value="${esc(D.ort)}"></label>
+    <label class="f">Pferde</label>` +
+    D.pferde.map((p, i) => `<div class="row" style="margin-top:6px"><input class="kPf" data-i="${i}" value="${esc(p.name)}" placeholder="Name des Pferdes" style="flex:1;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 10px;font-size:16px"><button class="btn small danger" data-act="kpfdel" data-i="${i}" aria-label="Pferd entfernen">✕</button></div>`).join('') +
+    `<div class="btns" style="margin-top:6px"><button class="btn small" data-act="kpfadd">+ Pferd</button></div>
+    <label class="f">Notiz<textarea id="kNotiz">${esc(D.notiz)}</textarea></label>`;
+  if(D.zahler.length) h += `<label class="f">Zahlungen von diesen Namen gehören zu ihr</label>` + D.zahler.map((z, i) => `<div class="row" style="margin-top:6px"><span class="grow">${esc(z)}</span><button class="btn small" data-act="kzdel" data-i="${i}">Entfernen</button></div>`).join('');
+  h += `<div class="btns"><button class="btn primary" data-act="ksave">Speichern</button>${k ? `<button class="btn danger" data-act="kdel">Löschen</button>` : ''}</div>`;
+  if(k){
+    const beh = []; S.termine.forEach(tm => (tm.posten||[]).forEach(p => { if(p.kid === k.id) beh.push({tm, p}); }));
+    beh.sort((a, b) => b.tm.d.localeCompare(a.tm.d));
+    if(beh.length) h += `<h2>Letzte Behandlungen</h2><div class="card list">` + beh.slice(0, 12).map(({tm, p}) => { const st = postenStatusText(p); return `<div class="row"><span class="grow">${dmy(tm.d)} · ${esc(postenName(p))}</span><span class="num">${fmtA(p.a)}</span>${st}</div>`; }).join('') + `</div>`;
+  }
+  return h;
+}
+function postenStatusText(p){ const a = +p.a || 0, b = bezahltVon(p); if(!a) return ''; return b >= a - 0.004 ? '<span class="chip ok">✓</span>' : `<span class="chip open">${b ? 'teilw.' : 'offen'}</span>`; }
+function syncK(){
+  D.name = $('#kName').value; D.tel = $('#kTel').value; D.preis = $('#kPreis').value; D.ort = $('#kOrt').value; D.notiz = $('#kNotiz').value;
+  $$('#sbody .kPf').forEach(el => D.pferde[+el.dataset.i].name = el.value);
+}
+function redrawKundin(){ syncK(); $('#sbody').innerHTML = kundinForm(); }
+
+/* ---------- Erinnern ---------- */
+function erinnerText(kid){
+  const k = K(kid), list = offenePosten(S).filter(o => o.kid === kid && o.d <= today());
+  const sum = r2(list.reduce((s, o) => s + o.offen, 0));
+  const byD = {}; list.forEach(o => (byD[o.d] = byD[o.d] || []).push(postenName(o.p)));
+  const liste = Object.entries(byD).map(([d, n]) => `${[...new Set(n)].join(' und ')} am ${dm(d)}`).join(', ');
+  return (S.einst.vorlage || VORLAGE).replace(/\{vorname\}/g, vorname(k)).replace(/\{liste\}/g, liste).replace(/\{betrag\}/g, chf(sum)).replace(/\{inhaberin\}/g, S.einst.inhaberin || '').trim();
+}
+function telIntl(tel){ let t = String(tel||'').replace(/[^\d+]/g, ''); if(t.startsWith('+')) return t.slice(1); if(t.startsWith('00')) return t.slice(2); if(t.startsWith('0')) return '41' + t.slice(1); return t; }
+
+/* ---------- Einstellungen ---------- */
+function einstForm(){
+  const E = S.einst, R = S.regeln;
+  const regeln = [...Object.keys(R.privatEin).map(k => ({typ:'pe', k, l:'Zahlung immer privat'})), ...Object.entries(R.ausgaben).map(([k, v]) => ({typ:'au', k, l: v.st === 'ges' ? `Ausgabe geschäftlich · ${v.kat || ''}` : 'Ausgabe privat'}))].sort((a, b) => a.k.localeCompare(b.k));
+  return `<label class="f">Dein Name (für Erinnerungen)<input id="eName" value="${esc(E.inhaberin)}"></label>
+    <div class="r2"><label class="f">Erinnern nach (Tagen)<input id="eMahn" type="number" min="1" value="${esc(E.mahnTage)}"></label><label class="f">Rücklage Steuern & AHV (%)<input id="eRueck" type="number" min="0" max="100" step="0.5" value="${esc(E.ruecklage)}"></label></div>
+    <label class="f">Name des Kontos<input id="eKonto" value="${esc(E.konto)}"></label>
+    <label class="f">Ausgaben-Kategorien (eine pro Zeile)<textarea id="eKat" rows="6">${esc(S.kat.join('\n'))}</textarea></label>
+    <label class="f">Erinnerungstext. Platzhalter: {vorname}, {liste}, {betrag}, {inhaberin}<textarea id="eVorl" rows="7">${esc(E.vorlage)}</textarea></label>
+    <div class="btns"><button class="btn primary" data-act="esave">Speichern</button></div>
+    <h2>Gemerkte Regeln</h2>${regeln.length ? `<div class="card list">${regeln.map(r => `<div class="row"><div class="grow"><div>${esc(r.k)}</div><div class="small mut">${esc(r.l)}</div></div><button class="btn small" data-act="rdel" data-typ="${r.typ}" data-k="${esc(r.k)}">Entfernen</button></div>`).join('')}</div>` : '<p class="small mut">Noch keine. Sie entstehen, wenn du im Konto „merken“ angekreuzt lässt.</p>'}
+    <h2>Sicherung</h2><p class="small mut" style="margin:0 4px">${Nativ.aktiv
+      ? 'Die App legt jeden Tag eine Kopie ab: Dateien › Auf meinem iPhone › Physio-Agenda › Sicherungen (die letzten 30 Tage, im iCloud-Backup des iPhones enthalten). Falls das iPhone verloren geht, hilft nur eine Sicherung ausserhalb: Tippe auf „Sicherung speichern“ und wähle „In Dateien sichern“ › iCloud Drive.'
+      : 'Die Daten liegen nur auf diesem Gerät. Speichere regelmässig eine Sicherung, z.B. in iCloud Drive.'}${S.sicherung ? ` Letzte Sicherung: ${dmy(S.sicherung)}.` : ''}</p>
+    <div class="btns"><button class="btn" data-act="backup">Sicherung speichern</button><button class="btn" data-act="restore">Sicherung laden</button></div>
+    <h2>Daten</h2><div class="btns"><button class="btn" data-act="demo">Beispieldaten laden</button><button class="btn danger" data-act="wipe">Alle Daten löschen</button></div>`;
+}
+
+/* =================== Import =================== */
+async function importFile(f){
+  const name = (f.name || '').toLowerCase();
+  if(/\.pdf$/.test(name)) return toast('PDF-Auszüge liest erst die iPhone-App. Bitte im E-Banking als CSV oder Excel exportieren.');
+  if(/\.(png|jpe?g|heic)$/.test(name)) return toast('Bilder kann die App nicht lesen. Bitte eine CSV- oder Excel-Datei wählen.');
+  try{
+    const buf = await f.arrayBuffer(); let rows, xlsx = false;
+    if(/\.xlsx$/.test(name)){ rows = xlsxTable(await readXlsx(buf)); xlsx = true; } else rows = parseCSV(decodeText(buf));
+    const im = detectImport(rows, f.name); im.xlsx = xlsx;
+    importRows(importRowsOf(im, S.einst.konto || im.acc), saldoCheck(im), f.name);
+  }catch(e){ toast('Die Datei konnte nicht gelesen werden: ' + (e && e.message || e)); }
+}
+function regelFuer(map, key){ if(!key) return null; if(map[key]) return map[key]; const k = Object.keys(map).find(r => key.startsWith(r + ' ')); return k ? map[k] : null; }
+function zuweisen(t, kid, alloc){
+  alloc.forEach(({o, a}) => { o.p.zahl = o.p.zahl || []; o.p.zahl.push({b: t.id, a: r2(a), d: t.d}); });
+  t.st = 'zu'; t.kid = kid;
+}
+// Regeln anwenden und sichere Zuordnungen abhaken. Gibt die Zahl der erledigten Buchungen zurück.
+function autoZuordnen(list){
+  let n = 0;
+  list.slice().sort((a, b) => a.d.localeCompare(b.d)).forEach(t => {
+    if(t.st !== 'neu') return;
+    if(t.a < 0){ const r = regelFuer(S.regeln.ausgaben, payeeKey(t.t)); if(r){ t.st = r.st; if(r.kat) t.kat = r.kat; n++; } return; }
+    if(regelFuer(S.regeln.privatEin, zahlerKey(t.t))){ t.st = 'priv'; n++; return; }
+    const m = zuordnen(t, S); if(m.stufe === 'sicher'){ zuweisen(t, m.kid, m.alloc); n++; }
+  });
+  return n;
+}
+function importRows(parsed, sc, fname){
+  if(!parsed.length) return toast('In der Datei wurden keine Buchungen gefunden.');
+  const {neu, doppelt} = trenneDoppelte(parsed, S.tx);
+  neu.forEach(t => { t.id = rid(); t.st = 'neu'; S.tx.push(t); });
+  const auto = autoZuordnen(neu);
+  S.letzterImport = {am: today(), datei: fname, n: parsed.length, neu: neu.length, doppelt: doppelt.length, auto, saldo: sc ? {n: sc.n, bad: sc.bad, d: sc.last.d, v: sc.last.v} : null};
+  save(); U.tab = 'konto'; render(); window.scrollTo(0, 0);
+  toast(`${neu.length} neue Buchungen, ${auto} automatisch erledigt`);
+}
+function merkeZahler(t, kid){
+  const box = $('#merk-' + t.id); if(!box || !box.checked) return;
+  const k = K(kid), key = zahlerKey(t.t);
+  if(k && key && nameScore(k, t.t, key) < 3 && !(k.zahler||[]).includes(key)) (k.zahler = k.zahler || []).push(key);
+}
+function jahresCSV(y){
+  const rows = [];
+  S.tx.forEach(t => {
+    if(!t.d.startsWith(y)) return;
+    if(t.a > 0 && t.st === 'zu') rows.push([t.d, 'Einnahme Konto', kundinName(S, t.kid), t.t, '', t.a]);
+    else if(t.a > 0 && t.st === 'ges') rows.push([t.d, 'Einnahme ohne Termin', '', t.t, '', t.a]);
+    else if(t.a < 0 && t.st === 'ges') rows.push([t.d, t.acc === 'Bar' ? 'Ausgabe bar' : 'Ausgabe', '', t.t, t.kat || 'Diverses', t.a]);
+  });
+  S.termine.forEach(tm => (tm.posten||[]).forEach(p => (p.zahl||[]).forEach(z => { if(z.b === 'bar' && z.d.startsWith(y)) rows.push([z.d, 'Einnahme bar', kundinName(S, p.kid), `${postenName(p)} (${dmy(tm.d)})`, '', z.a]); })));
+  rows.sort((a, b) => a[0].localeCompare(b[0]));
+  const q = v => /[;"\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+  return '﻿' + [['Datum','Art','Kundin','Beschreibung','Kategorie','Betrag CHF'], ...rows.map(r => [dmy(r[0]), r[1], r[2], r[3], r[4], (+r[5]).toFixed(2)])].map(r => r.map(q).join(';')).join('\r\n');
+}
+
+/* =================== Aktionen =================== */
+const findTx = el => S.tx.find(t => t.id === el.dataset.id);
+const ACT = {
+  tab: el => { U.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
+  wk: el => { U.woche = addDays(U.woche, +el.dataset.n); render(); },
+  heute: () => { U.woche = monday(today()); render(); },
+  mon: el => { const [y, m] = U.monat.split('-').map(Number), d = new Date(y, m - 1 + +el.dataset.n, 1); U.monat = `${d.getFullYear()}-${pad(d.getMonth()+1)}`; render(); },
+  sclose: () => closeSheet(),
+  // Termine
+  tnew: el => terminSheet(null, el.dataset.d),
+  tedit: el => terminSheet(el.dataset.id),
+  ttyp: el => { syncD(); D.typ = el.dataset.typ; if(D.typ === 'beh' && !D.posten.length) D.posten.push(postenEntwurf()); redrawTermin(); },
+  padd: () => { syncD(); const last = D.posten[D.posten.length - 1]; D.posten.push(Object.assign(postenEntwurf(), {_kn: last ? last._kn : ''})); redrawTermin(); },
+  pdel: async el => { syncD(); const p = D.posten[+el.dataset.i]; if((p.zahl||[]).some(z => z.b !== 'bar') && !await frage('Für dieses Pferd ist schon eine Zahlung vom Konto zugeordnet. Sie wird zu Guthaben. Trotzdem entfernen?', 'Entfernen', true)) return; D.posten.splice(+el.dataset.i, 1); redrawTermin(); },
+  pbar: el => { syncD(); const p = D.posten[+el.dataset.i], a = parseNum(p.a) || 0, offen = r2(a - bezahltVon(p)); if(offen > 0) (p.zahl = p.zahl || []).push({b: 'bar', a: offen, d: today()}); redrawTermin(); },
+  pbarweg: el => { syncD(); const p = D.posten[+el.dataset.i]; p.zahl = (p.zahl||[]).filter(z => z.b !== 'bar'); redrawTermin(); },
+  tsave: () => { if(saveTermin()){ closeSheet(); render(); toast('Gespeichert'); } },
+  tcopy: () => {
+    const tm = saveTermin(); if(!tm) return;
+    const neu = {id: rid(), d: addDays(tm.d, 7), z: tm.z, typ: tm.typ, text: '', ort: tm.ort, posten: tm.posten.map(p => ({id: rid(), pid: p.pid, kid: p.kid, art: p.art, a: p.a, zahl: []}))};
+    S.termine.push(neu); save(); closeSheet(); U.woche = monday(neu.d); render(); toast(`Für ${WT[dObj(neu.d).getDay()]}, ${dm(neu.d)} eingetragen`);
+  },
+  tdel: async () => {
+    const hat = D.posten.some(p => (p.zahl||[]).some(z => z.b !== 'bar'));
+    if(!await frage('Diesen Termin löschen?' + (hat ? ' Zugeordnete Zahlungen werden zu Guthaben.' : ''), 'Löschen', true)) return;
+    S.termine = S.termine.filter(x => x.id !== D.id); save(); closeSheet(); render(); toast('Gelöscht');
+  },
+  // Offen
+  oauf: el => { U.auf[el.dataset.kid] = !U.auf[el.dataset.kid]; render(); },
+  obar: el => { const tm = S.termine.find(x => x.id === el.dataset.tid), p = tm && tm.posten.find(x => x.id === el.dataset.pid); if(!p) return; const offen = r2(p.a - bezahltVon(p)); if(offen > 0) (p.zahl = p.zahl || []).push({b: 'bar', a: offen, d: today()}); save(); render(); toast('Als bar bezahlt markiert'); },
+  kbar: async el => {
+    const kid = el.dataset.kid, list = offenePosten(S).filter(o => o.kid === kid && o.d <= today()), sum = r2(list.reduce((s, o) => s + o.offen, 0));
+    if(!await frage(`Alle offenen Behandlungen von ${kundinName(S, kid)} (${chf(sum)}) als bar bezahlt markieren?`, 'Bar bezahlt')) return;
+    list.forEach(o => (o.p.zahl = o.p.zahl || []).push({b: 'bar', a: o.offen, d: today()})); save(); render(); toast('Als bar bezahlt markiert');
+  },
+  gverr: el => {
+    const kid = el.dataset.kid; let n = 0;
+    (guthaben()[kid] || []).forEach(({tx, rest}) => { const list = offenePosten(S).filter(o => o.kid === kid); verteile(list, rest).forEach(({o, a}) => { (o.p.zahl = o.p.zahl || []).push({b: tx.id, a: r2(a), d: tx.d}); n++; }); });
+    save(); render(); toast(n ? 'Guthaben verrechnet' : 'Nichts zu verrechnen');
+  },
+  erinnern: el => {
+    const k = K(el.dataset.kid);
+    openSheet('Erinnern', `<p class="small mut">An ${esc(k.name)}${k.tel ? ` (${esc(k.tel)})` : ' (keine Telefonnummer gespeichert)'}. Du kannst den Text noch anpassen.</p>
+      <label class="f"><textarea id="remText" rows="9">${esc(erinnerText(k.id))}</textarea></label>
+      <div class="btns">${k.tel ? `<button class="btn primary" data-act="remwa" data-kid="${k.id}">WhatsApp</button><button class="btn" data-act="remsms" data-kid="${k.id}">SMS</button>` : ''}<button class="btn" data-act="remcopy">Text kopieren</button></div>`);
+  },
+  remwa: el => { window.open(`https://wa.me/${telIntl(K(el.dataset.kid).tel)}?text=${encodeURIComponent($('#remText').value)}`, '_blank'); },
+  remsms: el => { location.href = `sms:${String(K(el.dataset.kid).tel).replace(/[^\d+]/g, '')}&body=${encodeURIComponent($('#remText').value)}`; },
+  remcopy: () => { const t = $('#remText'); (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(() => toast('Text kopiert'), () => { t.select(); document.execCommand('copy'); toast('Text kopiert'); }); },
+  // Konto
+  import: () => $('#fImport').click(),
+  nochmal: () => { const n = autoZuordnen(S.tx.filter(t => t.st === 'neu')); save(); render(); toast(n ? `${n} Buchungen zugeordnet` : 'Keine weiteren sicheren Zuordnungen gefunden'); },
+  txok: el => { const t = findTx(el), m = zuordnen(t, S); if(!m.kid) return; merkeZahler(t, m.kid); zuweisen(t, m.kid, m.alloc); save(); render(); toast(`Zugeordnet: ${kundinName(S, m.kid)}`); },
+  txpriv: el => { const t = findTx(el), box = $('#merk-' + t.id), key = zahlerKey(t.t); if(box && box.checked && key) S.regeln.privatEin[key] = 1; t.st = 'priv'; save(); render(); },
+  txges: el => { const t = findTx(el); t.st = 'ges'; save(); render(); },
+  exges: el => { const t = findTx(el), kat = $('#kat-' + t.id).value, box = $('#merk-' + t.id), key = payeeKey(t.t); if(box && box.checked && key) S.regeln.ausgaben[key] = {st: 'ges', kat}; t.st = 'ges'; t.kat = kat; autoZuordnen(S.tx.filter(x => x.st === 'neu' && x.a < 0)); save(); render(); },
+  expriv: el => { const t = findTx(el), box = $('#merk-' + t.id), key = payeeKey(t.t); if(box && box.checked && key) S.regeln.ausgaben[key] = {st: 'priv'}; t.st = 'priv'; autoZuordnen(S.tx.filter(x => x.st === 'neu' && x.a < 0)); save(); render(); },
+  restprivat: async () => { const l = S.tx.filter(t => t.st === 'neu' && t.a < 0); if(!await frage(`${l.length} Ausgaben als privat markieren?`, 'Privat')) return; l.forEach(t => t.st = 'priv'); save(); render(); },
+  txundo: async el => {
+    const t = findTx(el); if(!t) return;
+    if(t.acc === 'Bar' && t.a < 0){ if(!await frage('Diese Barausgabe löschen?', 'Löschen', true)) return; S.tx = S.tx.filter(x => x !== t); save(); render(); return; }
+    S.termine.forEach(tm => (tm.posten||[]).forEach(p => { if(p.zahl) p.zahl = p.zahl.filter(z => z.b !== t.id); }));
+    t.st = 'neu'; delete t.kid; delete t.kat; save(); render(); toast('Wieder offen zum Prüfen');
+  },
+  mehr: () => { U.mehr = true; render(); },
+  privzeigen: () => { U.privat = !U.privat; render(); },
+  barausgabe: () => openSheet('Barausgabe', `<div class="r2"><label class="f">Datum<input type="date" id="bD" value="${today()}"></label><label class="f">Betrag (CHF)<input type="number" id="bA" inputmode="decimal" step="0.05" min="0"></label></div>
+      <label class="f">Wofür<input id="bT" placeholder="z.B. Tape, Parkgebühr"></label><label class="f">Kategorie<select id="bK">${S.kat.map(k => `<option>${esc(k)}</option>`).join('')}</select></label>
+      <div class="btns"><button class="btn primary" data-act="barsave">Speichern</button></div>`),
+  barsave: () => {
+    const a = parseNum($('#bA').value), d = $('#bD').value, t = $('#bT').value.trim();
+    if(!a || !d || !t) return toast('Bitte Datum, Betrag und Beschreibung eingeben.');
+    S.tx.push({id: rid(), d, a: -Math.abs(r2(a)), t, acc: 'Bar', st: 'ges', kat: $('#bK').value}); save(); closeSheet(); render(); toast('Barausgabe gespeichert');
+  },
+  demoimport: () => importRows(importRowsOf(detectImport(parseCSV(demoAuszug()), 'beispiel-lukb.csv'), S.einst.konto), saldoCheck(detectImport(parseCSV(demoAuszug()), 'x.csv')), 'Beispiel-Auszug'),
+  // Übersicht
+  export: el => download(`einnahmen-ausgaben-${el.dataset.y}.csv`, jahresCSV(el.dataset.y), 'text/csv;charset=utf-8'),
+  einst: () => openSheet('Einstellungen', einstForm()),
+  esave: () => {
+    const E = S.einst; E.inhaberin = $('#eName').value.trim(); E.mahnTage = Math.max(1, parseInt($('#eMahn').value) || 30); E.ruecklage = Math.min(100, Math.max(0, parseNum($('#eRueck').value) || 0));
+    E.konto = $('#eKonto').value.trim() || 'Privatkonto'; E.vorlage = $('#eVorl').value.trim() || VORLAGE;
+    const kat = $('#eKat').value.split('\n').map(s => s.trim()).filter(Boolean); S.kat = kat.length ? [...new Set(kat)] : KATEGORIEN.slice();
+    save(); closeSheet(); render(); toast('Gespeichert');
+  },
+  rdel: el => { if(el.dataset.typ === 'pe') delete S.regeln.privatEin[el.dataset.k]; else delete S.regeln.ausgaben[el.dataset.k]; save(); $('#sbody').innerHTML = einstForm(); },
+  backup: async () => {
+    const t = today(), ok = await download(`physio-agenda-sicherung-${t}.json`, JSON.stringify(Object.assign({}, S, {sicherung: t})), 'application/json');
+    if(!ok) return; S.sicherung = t; save(); render(); toast('Sicherung gespeichert');
+  },
+  restore: () => $('#fRestore').click(),
+  demo: async () => { if((S.termine.length || S.tx.length) && !S.demo && !await frage('Die Beispieldaten ersetzen alle eigenen Daten. Fortfahren?', 'Ersetzen', true)) return; S = demoDaten(); save(); closeSheet(); U.tab = 'agenda'; U.woche = monday(today()); render(); toast('Beispieldaten geladen. Tipp: Im Konto den Beispiel-Auszug einlesen.'); },
+  wipe: async () => { if(!await frage('Wirklich alle Termine, Kundinnen und Buchungen auf diesem Gerät löschen? Das lässt sich nicht rückgängig machen.', 'Alles löschen', true)) return; S = leer(); save(); closeSheet(); U.tab = 'agenda'; render(); toast('Alle Daten gelöscht'); },
+  // Kundinnen
+  knew: () => kundinSheet(null),
+  kedit: el => kundinSheet(el.dataset.id),
+  kpfadd: () => { syncK(); D.pferde.push({id: rid(), name: ''}); redrawKundin(); },
+  kpfdel: el => { syncK(); D.pferde.splice(+el.dataset.i, 1); redrawKundin(); },
+  kzdel: el => { syncK(); D.zahler.splice(+el.dataset.i, 1); redrawKundin(); },
+  ksave: () => {
+    syncK(); const name = D.name.trim(); if(!name) return toast('Bitte einen Namen eingeben.');
+    if(S.kundinnen.some(k => k.id !== D.id && eqName(k.name, name))) return toast('Eine Kundin mit diesem Namen gibt es schon.');
+    let k = K(D.id); if(!k){ k = {id: D.id}; S.kundinnen.push(k); }
+    Object.assign(k, {name, tel: D.tel.trim(), ort: D.ort.trim(), preis: parseNum(D.preis) || '', notiz: D.notiz.trim(), zahler: D.zahler});
+    const keep = new Set(); let blieb = 0;
+    D.pferde.forEach(p => { const n = p.name.trim(); if(!n) return; const h = P(p.id); if(h) h.name = n; else S.pferde.push({id: p.id, name: n, kid: k.id}); keep.add(p.id); });
+    S.pferde = S.pferde.filter(h => { if(h.kid !== k.id || keep.has(h.id)) return true; const used = S.termine.some(tm => (tm.posten||[]).some(p => p.pid === h.id)); if(used) blieb++; return used; });
+    save(); closeSheet(); render(); toast(blieb ? 'Gespeichert. Pferde mit Behandlungen bleiben erhalten.' : 'Gespeichert');
+  },
+  kdel: async () => {
+    if(S.termine.some(tm => (tm.posten||[]).some(p => p.kid === D.id))) return toast('Diese Kundin hat Behandlungen und kann nicht gelöscht werden.');
+    if(!await frage('Kundin löschen?', 'Löschen', true)) return;
+    S.kundinnen = S.kundinnen.filter(k => k.id !== D.id); S.pferde = S.pferde.filter(p => p.kid !== D.id); save(); closeSheet(); render();
+  },
+};
+// Änderungen in Feldern
+const CHG = {
+  pPf: el => {
+    const p = D.posten[+el.dataset.i], row = el.closest('.pl'), name = el.value.trim(); p._pf = name;
+    const kn = row.querySelector('.pKn').value.trim();
+    const h = S.pferde.find(x => eqName(x.name, name) && (!kn || eqName((K(x.kid)||{}).name, kn))) || S.pferde.find(x => eqName(x.name, name));
+    if(!h) return;
+    const k = K(h.kid);
+    if(k && !kn) row.querySelector('.pKn').value = p._kn = k.name;
+    const aEl = row.querySelector('.pA'); if(!aEl.value){ const pr = letzterPreis(h.id) || (k && k.preis); if(pr) aEl.value = pr; }
+    const ort = $('#tOrt'); if(ort && !ort.value && k && k.ort) ort.value = k.ort;
+  },
+  pKn: el => {
+    const row = el.closest('.pl'), k = S.kundinnen.find(x => eqName(x.name, el.value)); if(!k) return;
+    const aEl = row.querySelector('.pA'); if(!aEl.value && k.preis) aEl.value = k.preis;
+    const ort = $('#tOrt'); if(ort && !ort.value && k.ort) ort.value = k.ort;
+  },
+  txkundin: el => {
+    const t = findTx(el), kid = el.value; if(!kid) return;
+    const list = offenePosten(S).filter(o => o.kid === kid), kombi = findeKombi(list, t.a);
+    merkeZahler(t, kid);
+    zuweisen(t, kid, kombi ? kombi.map(o => ({o, a: o.offen})) : verteile(list, t.a));
+    save(); render(); toast(`Zugeordnet: ${kundinName(S, kid)}`);
+  },
+};
+const INP = {
+  ksuche: el => { const q = norm(el.value); $$('.krow').forEach(r => r.style.display = !q || r.dataset.s.includes(q) ? '' : 'none'); },
+};
+document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if(!el) return; const f = ACT[el.dataset.act]; if(f){ e.preventDefault(); f(el, e); } });
+document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if(el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el, e); });
+document.addEventListener('input', e => { const el = e.target.closest('[data-inp]'); if(el && INP[el.dataset.inp]) INP[el.dataset.inp](el, e); });
+$('#fImport').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if(f) importFile(f); });
+$('#fRestore').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if(!f) return;
+  try{
+    const s = ladeDaten(await f.text()); if(!s) return toast('Das ist keine Sicherung dieser App.');
+    if(!await frage(`Sicherung laden? Sie enthält ${s.termine.length} Termine und ${s.kundinnen.length} Kundinnen und ersetzt alle aktuellen Daten.`, 'Laden', true)) return;
+    S = s; save(); closeSheet(); render(); toast('Sicherung geladen');
+  }catch(err){ toast('Die Sicherung konnte nicht gelesen werden.'); }
+});
+
+/* =================== Beispieldaten (alles erfunden) =================== */
+function demoDaten(){
+  const L = leer(); L.demo = true; L.einst.inhaberin = 'Deine Pferdephysio';
+  const kd = (id, name, tel, ort, preis, pf) => { L.kundinnen.push({id, name, tel, ort, preis, notiz: '', zahler: []}); pf.forEach(n => L.pferde.push({id: id + n, name: n, kid: id})); };
+  kd('ka', 'Anna Brunner', '079 111 22 33', 'Reitstall Sonnhalde, Berikon', 110, ['Fuego', 'Lucky']);
+  kd('kc', 'Claudia Meier', '078 222 33 44', 'Hof Eichmatt, Muri', 120, ['Nala']);
+  kd('ks', 'Sandra Keller', '076 333 44 55', 'Pensionsstall Moos, Hirzel', 100, ['Merlin']);
+  kd('kp', 'Petra Huber', '079 444 55 66', 'Stall Riedhof, Zofingen', 120, ['Amira', 'Balou']);
+  kd('kl', 'Lea Frei', '077 555 66 77', 'Weidhof, Maschwanden', 95, ['Sunny']);
+  kd('kg', 'Monika Graf', '079 666 77 88', 'Reitanlage Buchrain, Oberfrick', 130, ['Diego']);
+  const M = monday(today()), pr = {ka:110, kc:120, ks:100, kp:120, kl:95, kg:130};
+  const T = (off, z, kid, pferde, bar) => L.termine.push({id: rid(), d: addDays(M, off), z, typ: 'beh', text: '', ort: L.kundinnen.find(k => k.id === kid).ort,
+    posten: pferde.map(n => ({id: rid(), pid: kid + n, kid, art: 'Behandlung', a: pr[kid], zahl: bar ? [{b: 'bar', a: pr[kid], d: addDays(M, off)}] : []}))});
+  const N = (off, z, text) => L.termine.push({id: rid(), d: addDays(M, off), z, typ: 'notiz', text, ort: '', posten: []});
+  T(-21, '09:00', 'ka', ['Fuego', 'Lucky']); T(-20, '10:30', 'kc', ['Nala']); T(-18, '14:00', 'kl', ['Sunny'], true); T(-17, '08:00', 'kg', ['Diego']);
+  T(-14, '09:00', 'ka', ['Fuego']); T(-13, '13:00', 'kp', ['Amira', 'Balou']); T(-12, '16:00', 'ks', ['Merlin']); T(-10, '17:30', 'kl', ['Sunny'], true);
+  T(-7, '09:00', 'ka', ['Lucky']); T(-6, '10:30', 'kc', ['Nala']); N(-4, '18:30', 'Squash mit Karin'); T(-3, '08:00', 'kg', ['Diego']);
+  T(0, '09:00', 'ka', ['Fuego', 'Lucky']); N(1, '07:30', 'Besprechung Schule'); T(2, '14:00', 'kp', ['Amira']); T(3, '16:30', 'ks', ['Merlin']); T(5, '10:00', 'kl', ['Sunny']);
+  T(7, '09:00', 'ka', ['Fuego']); T(9, '11:00', 'kc', ['Nala']); N(9, '', 'Hufschmied eigenes Pferd');
+  return L;
+}
+// Ein erfundener Kontoauszug im LUKB-Format, passend zu den Beispieldaten
+function demoAuszug(){
+  const M = monday(today());
+  const b = [
+    [-19, 'Gutschrift TWINT von Anna Brunner +41791112233', 220], [-16, 'Gutschrift Claudia Meier, Muri', 120], [-15, 'Einkauf Physio-Shop AG', -89.5],
+    [-12, 'Gutschrift Schulgemeinde Musterdorf Lohn', 2850], [-11, 'Kartenzahlung Migros Muri', -64.3], [-10, 'Gutschrift TWINT von Marco Rossi +41795554433', 100],
+    [-9, 'Gutschrift TWINT von Petra Huber +41794445566', 120], [-8, 'Kartenzahlung Coop Pronto Tankstelle', -78], [-6, 'Gutschrift M. Graf', 130],
+    [-5, 'Lastschrift Swisscom', -59], [-4, 'Kursgebühr Equine Taping Kurs', -350], [-2, 'Gutschrift TWINT von Anna Brunner +41791112233', 110]];
+  let saldo = 1500; const lines = b.map(([off, t, a]) => { saldo = r2(saldo + a); const d = dmy(addDays(M, off)).split('.').map(x => x.padStart(2, '0')).join('.'); return [d, d, t, a < 0 ? (-a).toFixed(2) : '', a > 0 ? a.toFixed(2) : '', saldo.toFixed(2)].join(';'); });
+  return ['Buchung;Valuta;Buchungstext;Belastung;Gutschrift;Saldo (CHF)', ...lines.reverse()].join('\n');
+}
+
+render();
+/* iPhone: Die Datei im App-Ordner gilt, wenn sie neuer ist (z.B. nachdem iOS den Browser-Speicher geleert hat). */
+if(Nativ.aktiv){
+  Nativ.laden().then(raw => {
+    let f = null; try{ f = raw && ladeDaten(raw); }catch(e){}
+    if(f && (f.geaendert || '') > (S.geaendert || '')){ S = f; try{ localStorage.setItem(KEY, raw); }catch(e){} render(); }
+    else if(S.termine.length || S.tx.length || S.kundinnen.length) Nativ.speichern(JSON.stringify(S));
+  });
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') Nativ.jetzt(); });
+}

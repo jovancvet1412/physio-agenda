@@ -1,0 +1,23 @@
+{
+  "name": "physio-agenda",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Agenda und Finanzen für eine selbstständige Pferdephysiotherapeutin",
+  "scripts": {
+    "postinstall": "node tools/capacitor-js.js",
+    "test": "node test/bank.test.js && node test/native.test.js",
+    "sync": "cap sync ios",
+    "ios": "cap sync ios && cap open ios",
+    "bilder": "node tools/bilder.js",
+    "bundle-id": "node tools/bundle-id.js"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/ios": "^8.6.3",
+    "@capacitor/share": "^8.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
+}
