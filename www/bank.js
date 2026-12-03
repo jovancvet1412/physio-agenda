@@ -238,13 +238,21 @@ function nameScore(k, text, key){
   if(w[0].length >= 3 && has(w[0])) return 1;
   return 0;
 }
-function bezahltVon(p){ return r2((p.zahl||[]).reduce((s, z) => s + (+z.a||0), 0)); }
-// Alle offenen Posten, älteste zuerst: {p, tm, kid, offen, d}
-function offenePosten(S){
+/* Eine Zahlung (p.zahl) ist {b, a, d}. b ist die id einer Buchung aus dem Kontoauszug oder eine Zahlart, die sie
+   von Hand abgehakt hat. Twint und Überweisung kommen später auch im Kontoauszug: Die Buchung ersetzt dann die
+   Markierung, damit nichts doppelt zählt. */
+const ZAHLART = {bar: 'Bar', twint: 'Twint', ueberw: 'Überweisung'};
+const vonHand = z => !!z && Object.prototype.hasOwnProperty.call(ZAHLART, z.b);
+const erwartet = z => !!z && (z.b === 'twint' || z.b === 'ueberw');
+// ohneErwartet: von Hand abgehakte Twint-Zahlungen und Überweisungen nicht mitzählen (für den Kontoauszug)
+function bezahltVon(p, ohneErwartet){ return r2((p.zahl||[]).reduce((s, z) => s + (ohneErwartet && erwartet(z) ? 0 : +z.a||0), 0)); }
+/* Alle offenen Posten, älteste zuerst: {p, tm, kid, offen, d, erw}
+   fuerKonto: auch Posten, die von Hand als Twint oder Überweisung abgehakt sind (erw = true); die Gutschrift gehört wohl dorthin. */
+function offenePosten(S, fuerKonto){
   const out = [];
   (S.termine||[]).forEach(tm => (tm.posten||[]).forEach(p => {
-    const offen = r2((+p.a||0) - bezahltVon(p));
-    if(p.kid && offen > 0.004) out.push({p, tm, kid: p.kid, offen, d: tm.d});
+    const offen = r2((+p.a||0) - bezahltVon(p, fuerKonto));
+    if(p.kid && offen > 0.004) out.push({p, tm, kid: p.kid, offen, d: tm.d, erw: !!fuerKonto && (p.zahl||[]).some(erwartet)});
   }));
   return out.sort((x, y) => (x.d + (x.tm.z||'')).localeCompare(y.d + (y.tm.z||'')));
 }
@@ -270,18 +278,20 @@ function verteile(list, betrag){
   for(const o of list){ if(rest <= 0) break; const a = Math.min(rest, cents(o.offen)); out.push({o, a: a/100}); rest -= a; }
   return out;
 }
+// Wie findeKombi, aber zuerst unter den Posten, die sie schon von Hand als Twint oder Überweisung abgehakt hat
+function kombiKonto(list, betrag){ return findeKombi(list.filter(o => o.erw), betrag) || findeKombi(list, betrag); }
 const kundinName = (S, kid) => ((S.kundinnen||[]).find(k => k.id === kid) || {}).name || '?';
 /* Vorschlag für eine Gutschrift.
    stufe: „sicher“ (wird beim Import automatisch abgehakt), „vorschlag“ (sie bestätigt), „unklar“ (sie wählt selbst). */
 function zuordnen(tx, S){
-  const key = zahlerKey(tx.t), open = offenePosten(S);
+  const key = zahlerKey(tx.t), open = offenePosten(S, true);
   const byK = kid => open.filter(o => o.kid === kid);
   const scored = (S.kundinnen||[]).map(k => ({k, s: nameScore(k, tx.t, key)})).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
   const top = scored[0], tie = top && scored[1] && scored[1].s === top.s;
   if(top && top.s >= 2 && !tie){
-    const kid = top.k.id, list = byK(kid), kombi = findeKombi(list, tx.a);
+    const kid = top.k.id, list = byK(kid), kombi = kombiKonto(list, tx.a);
     const wer = top.s === 4 ? 'Gemerkte Zahlerin' : 'Name';
-    if(kombi) return {stufe:'sicher', kid, alloc: kombi.map(o => ({o, a: o.offen})), grund: `${wer} und Betrag passen`};
+    if(kombi) return {stufe:'sicher', kid, alloc: kombi.map(o => ({o, a: o.offen})), grund: `${wer} und Betrag passen${kombi.every(o => o.erw) ? ' (war schon von Hand abgehakt)' : ''}`};
     if(list.length){
       const offen = r2(list.reduce((a, o) => a + o.offen, 0));
       return {stufe:'vorschlag', kid, alloc: verteile(list, tx.a),
@@ -290,7 +300,7 @@ function zuordnen(tx, S){
     return {stufe:'vorschlag', kid, alloc: [], grund: `${wer} passt, aber bei ihr ist nichts offen (Vorauszahlung, wird Guthaben)`};
   }
   const namen = scored.map(x => x.k.id);
-  const passend = (S.kundinnen||[]).map(k => ({kid: k.id, kombi: findeKombi(byK(k.id), tx.a)})).filter(x => x.kombi);
+  const passend = (S.kundinnen||[]).map(k => ({kid: k.id, kombi: kombiKonto(byK(k.id), tx.a)})).filter(x => x.kombi);
   const mitName = passend.filter(x => namen.includes(x.kid));
   const pick = (x, grund) => ({stufe:'vorschlag', kid: x.kid, alloc: x.kombi.map(o => ({o, a: o.offen})), grund});
   if(mitName.length === 1) return pick(mitName[0], 'Vorname und Betrag passen');
@@ -298,4 +308,4 @@ function zuordnen(tx, S){
   return {stufe:'unklar', kid: null, alloc: [], optionen: (mitName.length ? mitName : passend).map(x => x.kid), grund: passend.length > 1 ? 'Der Betrag passt zu mehreren Kundinnen' : 'Keine Kundin erkannt'};
 }
 
-if(typeof module !== 'undefined') module.exports = {parseCSV, parseDate, parseNum, detectImport, importRowsOf, saldoCheck, cleanBankText, payeeKey, zahlerKey, trenneDoppelte, norm, nameScore, offenePosten, findeKombi, verteile, zuordnen, bezahltVon, r2};
+if(typeof module !== 'undefined') module.exports = {parseCSV, parseDate, parseNum, detectImport, importRowsOf, saldoCheck, cleanBankText, payeeKey, zahlerKey, trenneDoppelte, norm, nameScore, offenePosten, findeKombi, kombiKonto, verteile, zuordnen, bezahltVon, r2, ZAHLART, vonHand, erwartet};

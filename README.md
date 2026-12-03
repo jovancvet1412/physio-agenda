@@ -13,7 +13,7 @@ Aufs iPhone: als kostenlose **Web-App** über Safari, siehe **[WEBAPP.md](WEBAPP
 ## Was die App kann (Version 0.3)
 
 - **Agenda** pro Woche. Ein Eintrag ist eine Behandlung (ein oder mehrere Pferde, Besitzerin, Leistung, Betrag) oder eine Notiz für Privates und die Schule. Bekannte Pferde füllen Besitzerin, letzten Preis und Stall selbst aus. Neue Pferde und Kundinnen entstehen beim Speichern. „In 1 Woche wieder“ kopiert einen Termin.
-- **Offen**: Wer schuldet wie viel und seit wann. Barzahlungen abhaken, Erinnerung per WhatsApp oder SMS mit fertigem Text, Guthaben verrechnen.
+- **Offen**: Wer schuldet wie viel und seit wann. Von Hand abhaken als bar, Twint oder Überweisung (pro Behandlung oder alles einer Kundin), Erinnerung per WhatsApp oder SMS mit fertigem Text, Guthaben verrechnen. Kommt eine von Hand abgehakte Twint-Zahlung oder Überweisung später im Kontoauszug, ersetzt die Buchung die Markierung: Nichts zählt doppelt.
 - **Konto**: CSV- oder Excel-Auszug einlesen, mit Saldo-Kontrolle und Duplikat-Erkennung. Gutschriften werden den offenen Behandlungen zugeordnet:
   - *sicher* (Name und Betrag passen): wird automatisch abgehakt.
   - *Vorschlag* (z.B. nur der Betrag passt oder Teilzahlung): ein Tipp auf „Bestätigen“.

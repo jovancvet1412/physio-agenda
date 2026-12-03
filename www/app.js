@@ -64,9 +64,13 @@ function letzterPreis(pid){
 function postenName(p){ const h = p.pid && P(p.pid); return h ? h.name : (p.art && p.art !== 'Behandlung' ? p.art : (K(p.kid) || {}).name || 'Behandlung'); }
 function zugeteilt(){
   const m = {};
-  S.termine.forEach(tm => (tm.posten||[]).forEach(p => (p.zahl||[]).forEach(z => { if(z.b !== 'bar') m[z.b] = r2((m[z.b]||0) + z.a); })));
+  S.termine.forEach(tm => (tm.posten||[]).forEach(p => (p.zahl||[]).forEach(z => { if(!vonHand(z)) m[z.b] = r2((m[z.b]||0) + z.a); })));
   return m;
 }
+/* Von Hand abhaken: bar, per Twint oder per Überweisung */
+const PER = {bar: 'bar', twint: 'per Twint', ueberw: 'per Überweisung'};
+function abhaken(p, b, betrag){ const offen = r2(betrag - bezahltVon(p)); if(offen > 0.004) (p.zahl = p.zahl || []).push({b, a: offen, d: today()}); }
+const zahlKnoepfe = (act, attrs) => Object.keys(ZAHLART).map(b => `<button class="btn small" data-act="${act}" data-b="${b}" ${attrs}>${ZAHLART[b]}</button>`).join('');
 function guthaben(){
   const zu = zugeteilt(), g = {};
   S.tx.filter(t => t.st === 'zu' && t.kid && t.a > 0).sort((a, b) => a.d.localeCompare(b.d)).forEach(t => {
@@ -185,8 +189,9 @@ function viewOffen(){
     const k = K(x.kid) || {name:'?'}, alt = daysBetween(x.list[0].d, t), auf = U.auf[x.kid], gh = g[x.kid];
     const ghSum = gh ? r2(gh.reduce((s, y) => s + y.rest, 0)) : 0;
     h += `<div class="card"><div class="row" data-act="oauf" data-kid="${x.kid}" style="cursor:pointer"><div class="grow"><b>${esc(k.name)}</b><div class="small mut">${x.list.length} ${x.list.length === 1 ? 'Behandlung' : 'Behandlungen'} · ${alt === 0 ? 'von heute' : `älteste vor ${alt} ${alt === 1 ? 'Tag' : 'Tagen'}`}${ghSum ? ` · Guthaben ${chf(ghSum)}` : ''}</div></div><span class="chip ${alt > mahn ? 'late' : 'open'}">${chf(x.sum)}</span></div>`;
-    if(auf) h += `<div class="list" style="margin-top:8px">` + x.list.map(o => `<div class="row"><div class="grow">${dm(o.d)} · ${esc(postenName(o.p))}${o.offen < +o.p.a ? ` <span class="small mut">(Rest von ${fmtA(o.p.a)})</span>` : ''}</div><span class="num">${fmtA(o.offen)}</span><button class="btn small" data-act="obar" data-tid="${o.tm.id}" data-pid="${o.p.id}">Bar</button></div>`).join('') + `</div>`;
-    h += `<div class="btns">${auf ? '' : `<button class="btn small" data-act="oauf" data-kid="${x.kid}">Details</button>`}<button class="btn small" data-act="kbar" data-kid="${x.kid}">Alles bar bezahlt</button><button class="btn small primary" data-act="erinnern" data-kid="${x.kid}">Erinnern</button>${ghSum ? `<button class="btn small" data-act="gverr" data-kid="${x.kid}">Guthaben verrechnen</button>` : ''}</div></div>`;
+    if(auf) h += `<div class="list" style="margin-top:8px">` + x.list.map(o => `<div><div class="row"><div class="grow">${dm(o.d)} · ${esc(postenName(o.p))}${o.offen < +o.p.a ? ` <span class="small mut">(Rest von ${fmtA(o.p.a)})</span>` : ''}</div><span class="num">${fmtA(o.offen)}</span></div><div class="zb"><span class="small mut">Bezahlt:</span>${zahlKnoepfe('obez', `data-tid="${o.tm.id}" data-pid="${o.p.id}"`)}</div></div>`).join('') + `</div>`;
+    h += `<div class="btns"><span class="small mut">Alles bezahlt:</span>${zahlKnoepfe('kbez', `data-kid="${x.kid}"`)}</div>`;
+    h += `<div class="btns" style="margin-top:8px">${auf ? '' : `<button class="btn small" data-act="oauf" data-kid="${x.kid}">Details</button>`}<button class="btn small primary" data-act="erinnern" data-kid="${x.kid}">Erinnern</button>${ghSum ? `<button class="btn small" data-act="gverr" data-kid="${x.kid}">Guthaben verrechnen</button>` : ''}</div></div>`;
   });
   const nurGuthaben = Object.keys(g).filter(kid => !list.some(x => x.kid === kid));
   if(nurGuthaben.length){
@@ -249,7 +254,8 @@ function viewKonto(){
 function einnahmenIn(pre){
   let konto = 0, bar = 0, ohne = 0;
   S.tx.forEach(t => { if(t.a > 0 && t.d.startsWith(pre)){ if(t.st === 'zu') konto += t.a; else if(t.st === 'ges') ohne += t.a; } });
-  S.termine.forEach(tm => (tm.posten||[]).forEach(p => (p.zahl||[]).forEach(z => { if(z.b === 'bar' && z.d.startsWith(pre)) bar += z.a; })));
+  // Von Hand als Twint oder Überweisung abgehakt: zählt, bis die Buchung aus dem Kontoauszug sie ersetzt
+  S.termine.forEach(tm => (tm.posten||[]).forEach(p => (p.zahl||[]).forEach(z => { if(z.d && z.d.startsWith(pre)){ if(z.b === 'bar') bar += z.a; else if(erwartet(z)) konto += z.a; } })));
   return {konto: r2(konto), bar: r2(bar), ohne: r2(ohne), total: r2(konto + bar + ohne)};
 }
 function ausgabenIn(pre){
@@ -315,22 +321,24 @@ function terminSheet(id, d){
   openSheet(D._neu ? 'Neuer Termin' : 'Termin', terminForm());
 }
 function zahlText(p){
-  return (p.zahl||[]).map(z => z.b === 'bar' ? `bar ${fmtA(z.a)} am ${dm(z.d)}` : `${fmtA(z.a)} über Konto am ${dm(z.d)}`).join(', ');
+  return (p.zahl||[]).map(z => vonHand(z) ? `${ZAHLART[z.b]} ${fmtA(z.a)} am ${dm(z.d)}` : `${fmtA(z.a)} über Konto am ${dm(z.d)}`).join(', ');
 }
+function rueckgaengigText(p){ const arten = [...new Set((p.zahl||[]).filter(vonHand).map(z => z.b))]; return arten.length === 1 ? `${ZAHLART[arten[0]]} rückgängig` : 'Abhaken rückgängig'; }
 function terminForm(){
   const beh = D.typ === 'beh';
   let h = `<div class="r2"><label class="f">Datum<input type="date" id="tD" value="${D.d}"></label><label class="f">Zeit<input type="time" id="tZ" value="${esc(D.z)}"></label></div>
     <div class="seg"><button data-act="ttyp" data-typ="beh" class="${beh ? 'on' : ''}">Behandlung</button><button data-act="ttyp" data-typ="notiz" class="${beh ? '' : 'on'}">Notiz / Privat</button></div>`;
   if(beh){
     D.posten.forEach((p, i) => {
-      const a = parseNum(p.a) || 0, bez = bezahltVon(p), offen = r2(a - bez), hatBar = (p.zahl||[]).some(z => z.b === 'bar');
+      const a = parseNum(p.a) || 0, bez = bezahltVon(p), offen = r2(a - bez), hatHand = (p.zahl||[]).some(vonHand);
       h += `<div class="pl" data-i="${i}">
         <input class="pPf" list="dlPferde" placeholder="Pferd" value="${esc(p._pf)}" data-chg="pPf" data-i="${i}" autocomplete="off">
         <input class="pKn" list="dlKundinnen" placeholder="Besitzerin (zahlt)" value="${esc(p._kn)}" data-chg="pKn" data-i="${i}" autocomplete="off">
         <div class="r2"><input class="pArt" list="dlArten" placeholder="Leistung" value="${esc(p.art)}"><input class="pA" type="number" inputmode="decimal" step="0.05" min="0" placeholder="CHF" value="${p.a === '' ? '' : esc(p.a)}"></div>
         <div class="pst"><span class="small ${bez ? (offen <= 0.004 ? 'pos' : 'warn') : 'mut'}">${bez ? (offen <= 0.004 ? '✓ bezahlt: ' : 'teilweise: ') + zahlText(p) : (a ? 'noch nicht bezahlt' : '')}</span><span class="grow"></span>
-          ${offen > 0.004 ? `<button class="btn small" data-act="pbar" data-i="${i}">Bar bezahlt</button>` : ''}${hatBar ? `<button class="btn small" data-act="pbarweg" data-i="${i}">Bar rückgängig</button>` : ''}
-          ${D.posten.length > 1 ? `<button class="btn small danger" data-act="pdel" data-i="${i}">Entfernen</button>` : ''}</div></div>`;
+          ${hatHand ? `<button class="btn small" data-act="pbezweg" data-i="${i}">${rueckgaengigText(p)}</button>` : ''}
+          ${D.posten.length > 1 ? `<button class="btn small danger" data-act="pdel" data-i="${i}">Entfernen</button>` : ''}</div>
+        ${offen > 0.004 ? `<div class="zb"><span class="small mut">Bezahlt:</span>${zahlKnoepfe('pbez', `data-i="${i}"`)}</div>` : ''}</div>`;
     });
     h += `<div class="btns"><button class="btn" data-act="padd">+ weiteres Pferd</button></div>
       <label class="f">Ort / Stall<input id="tOrt" list="dlOrte" value="${esc(D.ort)}" autocomplete="off"></label>`;
@@ -452,8 +460,19 @@ async function importFile(f){
   }catch(e){ toast('Die Datei konnte nicht gelesen werden: ' + (e && e.message || e)); }
 }
 function regelFuer(map, key){ if(!key) return null; if(map[key]) return map[key]; const k = Object.keys(map).find(r => key.startsWith(r + ' ')); return k ? map[k] : null; }
+/* Gutschrift den Posten zuteilen. War ein Posten schon von Hand als Twint oder Überweisung abgehakt, ersetzt die
+   Buchung diese Markierung (sonst zählte das Geld doppelt). Die ersetzte Markierung bleibt für „Rückgängig“ gespeichert. */
 function zuweisen(t, kid, alloc){
-  alloc.forEach(({o, a}) => { o.p.zahl = o.p.zahl || []; o.p.zahl.push({b: t.id, a: r2(a), d: t.d}); });
+  alloc.forEach(({o, a}) => {
+    const p = o.p, ersetzt = []; let rest = cents(a);
+    p.zahl = (p.zahl || []).filter(z => {
+      if(rest <= 0 || !erwartet(z)) return true;
+      const c = Math.min(rest, cents(z.a)); rest -= c; ersetzt.push({b: z.b, a: c / 100, d: z.d});
+      if(c < cents(z.a)){ z.a = r2(z.a - c / 100); return true; }
+      return false;
+    });
+    p.zahl.push(Object.assign({b: t.id, a: r2(a), d: t.d}, ersetzt.length ? {ersetzt} : {}));
+  });
   t.st = 'zu'; t.kid = kid;
 }
 // Regeln anwenden und sichere Zuordnungen abhaken. Gibt die Zahl der erledigten Buchungen zurück.
@@ -489,7 +508,7 @@ function jahresCSV(y){
     else if(t.a > 0 && t.st === 'ges') rows.push([t.d, 'Einnahme ohne Termin', '', t.t, '', t.a]);
     else if(t.a < 0 && t.st === 'ges') rows.push([t.d, t.acc === 'Bar' ? 'Ausgabe bar' : 'Ausgabe', '', t.t, t.kat || 'Diverses', t.a]);
   });
-  S.termine.forEach(tm => (tm.posten||[]).forEach(p => (p.zahl||[]).forEach(z => { if(z.b === 'bar' && z.d.startsWith(y)) rows.push([z.d, 'Einnahme bar', kundinName(S, p.kid), `${postenName(p)} (${dmy(tm.d)})`, '', z.a]); })));
+  S.termine.forEach(tm => (tm.posten||[]).forEach(p => (p.zahl||[]).forEach(z => { if(vonHand(z) && z.d && z.d.startsWith(y)) rows.push([z.d, z.b === 'bar' ? 'Einnahme bar' : `Einnahme ${ZAHLART[z.b]}`, kundinName(S, p.kid), `${postenName(p)} (${dmy(tm.d)})`, '', z.a]); })));
   rows.sort((a, b) => a[0].localeCompare(b[0]));
   const q = v => /[;"\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
   return '﻿' + [['Datum','Art','Kundin','Beschreibung','Kategorie','Betrag CHF'], ...rows.map(r => [dmy(r[0]), r[1], r[2], r[3], r[4], (+r[5]).toFixed(2)])].map(r => r.map(q).join(';')).join('\r\n');
@@ -508,9 +527,9 @@ const ACT = {
   tedit: el => terminSheet(el.dataset.id),
   ttyp: el => { syncD(); D.typ = el.dataset.typ; if(D.typ === 'beh' && !D.posten.length) D.posten.push(postenEntwurf()); redrawTermin(); },
   padd: () => { syncD(); const last = D.posten[D.posten.length - 1]; D.posten.push(Object.assign(postenEntwurf(), {_kn: last ? last._kn : ''})); redrawTermin(); },
-  pdel: async el => { syncD(); const p = D.posten[+el.dataset.i]; if((p.zahl||[]).some(z => z.b !== 'bar') && !await frage('Für dieses Pferd ist schon eine Zahlung vom Konto zugeordnet. Sie wird zu Guthaben. Trotzdem entfernen?', 'Entfernen', true)) return; D.posten.splice(+el.dataset.i, 1); redrawTermin(); },
-  pbar: el => { syncD(); const p = D.posten[+el.dataset.i], a = parseNum(p.a) || 0, offen = r2(a - bezahltVon(p)); if(offen > 0) (p.zahl = p.zahl || []).push({b: 'bar', a: offen, d: today()}); redrawTermin(); },
-  pbarweg: el => { syncD(); const p = D.posten[+el.dataset.i]; p.zahl = (p.zahl||[]).filter(z => z.b !== 'bar'); redrawTermin(); },
+  pdel: async el => { syncD(); const p = D.posten[+el.dataset.i]; if((p.zahl||[]).some(z => !vonHand(z)) && !await frage('Für dieses Pferd ist schon eine Zahlung vom Konto zugeordnet. Sie wird zu Guthaben. Trotzdem entfernen?', 'Entfernen', true)) return; D.posten.splice(+el.dataset.i, 1); redrawTermin(); },
+  pbez: el => { syncD(); const p = D.posten[+el.dataset.i]; abhaken(p, el.dataset.b, parseNum(p.a) || 0); redrawTermin(); },
+  pbezweg: el => { syncD(); const p = D.posten[+el.dataset.i]; p.zahl = (p.zahl||[]).filter(z => !vonHand(z)); redrawTermin(); },
   tsave: () => { if(saveTermin()){ closeSheet(); render(); toast('Gespeichert'); } },
   tcopy: () => {
     const tm = saveTermin(); if(!tm) return;
@@ -518,17 +537,19 @@ const ACT = {
     S.termine.push(neu); save(); closeSheet(); U.woche = monday(neu.d); render(); toast(`Für ${WT[dObj(neu.d).getDay()]}, ${dm(neu.d)} eingetragen`);
   },
   tdel: async () => {
-    const hat = D.posten.some(p => (p.zahl||[]).some(z => z.b !== 'bar'));
+    const hat = D.posten.some(p => (p.zahl||[]).some(z => !vonHand(z)));
     if(!await frage('Diesen Termin löschen?' + (hat ? ' Zugeordnete Zahlungen werden zu Guthaben.' : ''), 'Löschen', true)) return;
     S.termine = S.termine.filter(x => x.id !== D.id); save(); closeSheet(); render(); toast('Gelöscht');
   },
   // Offen
   oauf: el => { U.auf[el.dataset.kid] = !U.auf[el.dataset.kid]; render(); },
-  obar: el => { const tm = S.termine.find(x => x.id === el.dataset.tid), p = tm && tm.posten.find(x => x.id === el.dataset.pid); if(!p) return; const offen = r2(p.a - bezahltVon(p)); if(offen > 0) (p.zahl = p.zahl || []).push({b: 'bar', a: offen, d: today()}); save(); render(); toast('Als bar bezahlt markiert'); },
-  kbar: async el => {
-    const kid = el.dataset.kid, list = offenePosten(S).filter(o => o.kid === kid && o.d <= today()), sum = r2(list.reduce((s, o) => s + o.offen, 0));
-    if(!await frage(`Alle offenen Behandlungen von ${kundinName(S, kid)} (${chf(sum)}) als bar bezahlt markieren?`, 'Bar bezahlt')) return;
-    list.forEach(o => (o.p.zahl = o.p.zahl || []).push({b: 'bar', a: o.offen, d: today()})); save(); render(); toast('Als bar bezahlt markiert');
+  obez: el => { const b = el.dataset.b, tm = S.termine.find(x => x.id === el.dataset.tid), p = tm && tm.posten.find(x => x.id === el.dataset.pid); if(!p || !ZAHLART[b]) return; abhaken(p, b, +p.a || 0); save(); render(); toast(`Als ${PER[b]} bezahlt markiert`); },
+  kbez: async el => {
+    const b = el.dataset.b, kid = el.dataset.kid, list = offenePosten(S).filter(o => o.kid === kid && o.d <= today()), sum = r2(list.reduce((s, o) => s + o.offen, 0));
+    if(!ZAHLART[b] || !list.length) return;
+    const hinweis = erwartet({b}) ? '\n\nKommt die Zahlung später im Kontoauszug, ordnet die App sie diesen Behandlungen zu. Sie zählt nicht doppelt.' : '';
+    if(!await frage(`Alle offenen Behandlungen von ${kundinName(S, kid)} (${chf(sum)}) als ${PER[b]} bezahlt markieren?${hinweis}`, `${ZAHLART[b]} bezahlt`)) return;
+    list.forEach(o => (o.p.zahl = o.p.zahl || []).push({b, a: o.offen, d: today()})); save(); render(); toast(`Als ${PER[b]} bezahlt markiert`);
   },
   gverr: el => {
     const kid = el.dataset.kid; let n = 0;
@@ -556,7 +577,12 @@ const ACT = {
   txundo: async el => {
     const t = findTx(el); if(!t) return;
     if(t.acc === 'Bar' && t.a < 0){ if(!await frage('Diese Barausgabe löschen?', 'Löschen', true)) return; S.tx = S.tx.filter(x => x !== t); save(); render(); return; }
-    S.termine.forEach(tm => (tm.posten||[]).forEach(p => { if(p.zahl) p.zahl = p.zahl.filter(z => z.b !== t.id); }));
+    S.termine.forEach(tm => (tm.posten||[]).forEach(p => {
+      if(!p.zahl) return;
+      const weg = p.zahl.filter(z => z.b === t.id); p.zahl = p.zahl.filter(z => z.b !== t.id);
+      // Was die Buchung ersetzt hatte (von Hand abgehakte Twint-Zahlung oder Überweisung), gilt wieder
+      weg.forEach(z => (z.ersetzt || []).forEach(e => { const g = p.zahl.find(x => x.b === e.b && x.d === e.d); if(g) g.a = r2(g.a + e.a); else p.zahl.push({b: e.b, a: e.a, d: e.d}); }));
+    }));
     t.st = 'neu'; delete t.kid; delete t.kat; save(); render(); toast('Wieder offen zum Prüfen');
   },
   mehr: () => { U.mehr = true; render(); },
@@ -628,7 +654,7 @@ const CHG = {
   },
   txkundin: el => {
     const t = findTx(el), kid = el.value; if(!kid) return;
-    const list = offenePosten(S).filter(o => o.kid === kid), kombi = findeKombi(list, t.a);
+    const list = offenePosten(S, true).filter(o => o.kid === kid), kombi = kombiKonto(list, t.a);
     merkeZahler(t, kid);
     zuweisen(t, kid, kombi ? kombi.map(o => ({o, a: o.offen})) : verteile(list, t.a));
     save(); render(); toast(`Zugeordnet: ${kundinName(S, kid)}`);

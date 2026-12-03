@@ -62,6 +62,28 @@ m = z('Gutschrift TWINT von Ueli Graf', 110);
 eq('Gemerkter Zahler, Restbetrag nach Barzahlung', [m.stufe, m.kid, m.alloc.map(x => x.a)], ['sicher', 'r', [110]]);
 m = z('Gutschrift Schulgemeinde Lohn Dezember', 3200);
 eq('Lohn → unklar', m.stufe, 'unklar');
+
+// --- Von Hand als Twint oder Überweisung abgehakt ---
+const S2 = {
+  kundinnen: [{id:'a', name:'Anna Brunner'}, {id:'l', name:'Lea Frei'}],
+  termine: [
+    {id:'u1', d:'2026-11-20', posten:[{id:'q1', kid:'a', a:110}]},
+    {id:'u2', d:'2026-11-27', posten:[{id:'q2', kid:'a', a:110, zahl:[{b:'twint', a:110, d:'2026-11-27'}]}]},
+    {id:'u3', d:'2026-11-28', posten:[{id:'q3', kid:'l', a:95, zahl:[{b:'ueberw', a:95, d:'2026-11-29'}]}]},
+    {id:'u4', d:'2026-11-29', posten:[{id:'q4', kid:'l', a:95, zahl:[{b:'bar', a:95, d:'2026-11-29'}]}]},
+  ]};
+eq('Abgehakt gilt als bezahlt', B.offenePosten(S2).map(o => o.p.id), ['q1']);
+eq('Für den Kontoauszug zählen Twint und Überweisung noch nicht, bar schon', B.offenePosten(S2, true).map(o => [o.p.id, o.offen, o.erw]), [['q1',110,false],['q2',110,true],['q3',95,true]]);
+eq('bezahltVon ohne Erwartete', [B.bezahltVon(S2.termine[1].posten[0]), B.bezahltVon(S2.termine[1].posten[0], true)], [110, 0]);
+m = B.zuordnen({d:'2026-12-01', a:110, t:'Gutschrift TWINT von Anna Brunner'}, S2);
+eq('Twint-Gutschrift geht zum abgehakten Posten, nicht zum älteren offenen', [m.stufe, m.alloc.map(x => x.o.p.id), m.grund], ['sicher', ['q2'], 'Name und Betrag passen (war schon von Hand abgehakt)']);
+m = B.zuordnen({d:'2026-12-01', a:220, t:'Gutschrift TWINT von Anna Brunner'}, S2);
+eq('Beide zusammen', [m.stufe, m.alloc.map(x => x.o.p.id).sort(), m.grund], ['sicher', ['q1','q2'], 'Name und Betrag passen']);
+m = B.zuordnen({d:'2026-12-01', a:95, t:'Gutschrift Marco Frei'}, S2);
+eq('Überweisung von Hand abgehakt, Nachname passt', [m.stufe, m.kid, m.alloc.map(x => x.o.p.id)], ['sicher', 'l', ['q3']]);
+m = B.zuordnen({d:'2026-12-01', a:95, t:'Gutschrift Marco Rossi'}, S2);
+eq('Fremder Name: nur der Betrag passt zur Überweisung', [m.stufe, m.kid, m.alloc.map(x => x.o.p.id)], ['vorschlag', 'l', ['q3']]);
+eq('Zahlarten', [B.vonHand({b:'bar'}), B.vonHand({b:'twint'}), B.vonHand({b:'x7k2m9qa'}), B.erwartet({b:'bar'}), B.erwartet({b:'ueberw'})], [true, true, false, false, true]);
 eq('Umlaute', B.norm('Müller-Lüdi Zoë'), 'mueller luedi zoe');
 eq('Zahler-Schlüssel', B.zahlerKey('Gutschrift TWINT von Ueli Graf'), 'ueli graf');
 eq('Zahler-Schlüssel ohne TWINT-Vorsatz', B.zahlerKey('TWINT Gutschrift von Lea Frei +41790000000'), 'lea frei');
