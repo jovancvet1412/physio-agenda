@@ -8,7 +8,7 @@ Mit dem Abgleich sieht Alin auf dem iPhone und auf dem Mac dieselben Termine, Ku
 
 Solange in `www/abgleich-konfig.js` kein Firebase-Projekt eingetragen ist, zeigt die App den Abgleich nicht an.
 
-**Eingerichtet am 4.12.2026:** Firebase-Projekt `physio-agenda` (Gratis-Tarif Spark), Firestore `(default)` in europe-west6 (Zürich), Regeln wie unten, Web-App „Physio-Agenda“.
+**Eingerichtet am 4.12.2026:** Firebase-Projekt `physio-agenda` (Gratis-Tarif Spark), Firestore `(default)` in europe-west6 (Zürich), Regeln wie unten, Web-App „Physio-Agenda“. Der Schlüssel ist beschränkt auf die Website `https://jovancvet1412.github.io/*` und die Cloud Firestore API. Darum geht der echte Abgleich nur von der veröffentlichten Website aus, nicht von einer lokalen Kopie. Lokal testet `node test/abgleich.test.js` mit dem nachgebauten Firestore.
 
 ## Einmal einrichten (Firebase, etwa 10 Minuten)
 
