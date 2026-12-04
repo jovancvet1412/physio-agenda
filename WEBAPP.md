@@ -51,8 +51,7 @@ Unten sind fünf Reiter: **Agenda**, **Offen**, **Konto**, **Übersicht** und **
   - Lohn, Rückerstattungen und Zinsen legt die App selbst als privat ab.
   - Nur wo sie unsicher ist, fragt sie: **„Ist das eine Zahlung für eine Behandlung?“** Tippe eine Antwort an:
     - *Ja, von …*: der Vorschlag der App.
-    - *Ja, neue Kundin*: speichert die Person mit Name und Telefon aus der Buchung als Kundin.
-    - *Ja, von einer anderen Kundin*: aus der Liste wählen.
+    - *Ja, Kundin wählen* (oder *von einer anderen Kundin*): aus der Liste wählen. Zuoberst steht „＋ Neue Kundin“: Name und Telefon aus der Buchung sind schon eingetragen.
     - *Nein, privat*: zählt nicht als Einnahme.
   - Mit **merken** gilt die Antwort beim nächsten Auszug automatisch. Weitere Zahlungen derselben Person ordnet die App sofort selbst zu.
   - Falsch getippt? Unter „Erledigt“ mit ↺ zurücknehmen.

@@ -301,17 +301,18 @@ function importInfo(){
   return s;
 }
 function postenListe(alloc){ return alloc.map(x => `${esc(postenName(x.o.p))} ${dm(x.o.d)} (${fmtA(x.a)})`).join(', '); }
-/* Eine Gutschrift, bei der die App nicht sicher ist: eine Frage, darunter die Antworten als grosse Knöpfe */
+/* Eine Gutschrift, bei der die App nicht sicher ist: eine Frage, darunter die Antworten als Knöpfe */
 function txEinCard(t){
   const m = zuordnen(t, S), ab = absender(t.t), name = ab.name || t.t, art = /twint/i.test(t.t) ? 'TWINT' : 'Überweisung';
   const knopf = (act, titel, info, art2 = '') => `<button class="wahl ${art2}" data-act="${act}" data-id="${t.id}"><b>${titel}</b>${info ? `<span>${info}</span>` : ''}</button>`;
   let h = '';
   // Vorschlag der App hervorheben, ausser nur der Betrag passt
   if(m.kid) h += knopf('txok', `Ja, von ${esc(kundinName(S, m.kid))}`, [esc(m.grund), m.alloc.length ? 'für ' + postenListe(m.alloc) : ''].filter(Boolean).join(' · '), m.nurBetrag ? 'ja' : 'ja haupt');
-  if(ab.name && (!m.kid || m.nurBetrag)) h += knopf('txneu', `Ja, neue Kundin: ${esc(ab.name)}`, '', 'neu');
-  if(S.kundinnen.length) h += `<label class="wahl liste"><b>${m.kid || ab.name ? 'Ja, von einer anderen Kundin' : 'Ja, von einer Kundin'} …</b>
-    <select data-chg="txkundin" data-id="${t.id}" aria-label="Kundin wählen"><option value="">Kundin wählen …</option><option value="+">＋ Neue Kundin …</option><optgroup label="Kundinnen">${S.kundinnen.slice().sort(sortName).map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</optgroup></select></label>`;
-  else if(!ab.name) h += knopf('txneuform', 'Ja, neue Kundin …', '', 'neu');
+  // Kundin aus der Liste, oder zuoberst eine neue erfassen (Name und Telefon aus der Buchung sind schon eingetragen)
+  const neuL = `＋ Neue Kundin${ab.name ? ': ' + esc(ab.name) : ''} …`;
+  if(S.kundinnen.length) h += `<label class="wahl liste"><b>${m.kid ? 'Ja, von einer anderen Kundin' : 'Ja, Kundin wählen'} …</b>
+    <select data-chg="txkundin" data-id="${t.id}" aria-label="Kundin wählen"><option value="">Kundin wählen …</option><option value="+">${neuL}</option><optgroup label="Kundinnen">${S.kundinnen.slice().sort(sortName).map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</optgroup></select></label>`;
+  else h += knopf('txneuform', 'Ja, als neue Kundin erfassen …', '', 'liste');
   h += knopf('txpriv', 'Nein, privat', '', 'nein');
   return `<div class="card tx ein"><div class="kopf"><div class="grow"><div class="wer">${esc(name)}</div><div class="small mut">${art} · ${dmy(t.d)}${ab.rest ? ' · ' + esc(ab.rest) : ''}</div></div><b class="num pos betrag">+${fmtA(t.a)}</b></div>
     <div class="q">Ist das eine Zahlung für eine Behandlung?</div><div class="wahlen">${h}</div>
@@ -820,7 +821,6 @@ const ACT = {
   import: () => $('#fImport').click(),
   nochmal: () => { const n = autoZuordnen(S.tx.filter(t => t.st === 'neu')); save(); render(); toast(n ? `${n} Buchungen zugeordnet` : 'Keine weiteren sicheren Zuordnungen gefunden'); },
   txok: el => { const t = findTx(el), m = zuordnen(t, S); if(!m.kid) return; merkeZahler(t, m.kid); zuKundin(t, m.kid, m.alloc); weiter(`Zugeordnet: ${kundinName(S, m.kid)}`); },
-  txneu: el => { const t = findTx(el), name = absender(t.t).name; if(!name) return; const k = neueKundin(name, t.tel); merkeZahler(t, k.id); zuKundin(t, k.id); weiter(`${k.name} gespeichert und zugeordnet`); },
   txneuform: el => { const t = findTx(el); openSheet('Neue Kundin', `<label class="f">Name<input id="nkName" value="${esc(absender(t.t).name)}" autocomplete="off"></label><label class="f">Telefon<input id="nkTel" type="tel" value="${esc(t.tel || '')}"></label>
       <div class="btns"><button class="btn primary" data-act="txneusave" data-id="${t.id}">Speichern und zuordnen</button></div>`); },
   txneusave: el => {
