@@ -307,12 +307,12 @@ function txEinCard(t){
   const knopf = (act, titel, info, art2 = '') => `<button class="wahl ${art2}" data-act="${act}" data-id="${t.id}"><b>${titel}</b>${info ? `<span>${info}</span>` : ''}</button>`;
   let h = '';
   // Vorschlag der App hervorheben, ausser nur der Betrag passt
-  if(m.kid) h += knopf('txok', `Ja, von ${esc(kundinName(S, m.kid))}`, [esc(m.grund), m.alloc.length ? 'für ' + postenListe(m.alloc) : ''].filter(Boolean).join(' · '), m.nurBetrag ? '' : 'haupt');
-  if(ab.name && (!m.kid || m.nurBetrag)) h += knopf('txneu', `Ja, neue Kundin: ${esc(ab.name)}`, 'wird bei den Kundinnen gespeichert');
-  if(S.kundinnen.length) h += `<label class="wahl"><b>${m.kid || ab.name ? 'Ja, von einer anderen Kundin' : 'Ja, von einer Kundin'} …</b><span>aus der Liste wählen</span>
+  if(m.kid) h += knopf('txok', `Ja, von ${esc(kundinName(S, m.kid))}`, [esc(m.grund), m.alloc.length ? 'für ' + postenListe(m.alloc) : ''].filter(Boolean).join(' · '), m.nurBetrag ? 'ja' : 'ja haupt');
+  if(ab.name && (!m.kid || m.nurBetrag)) h += knopf('txneu', `Ja, neue Kundin: ${esc(ab.name)}`, '', 'neu');
+  if(S.kundinnen.length) h += `<label class="wahl liste"><b>${m.kid || ab.name ? 'Ja, von einer anderen Kundin' : 'Ja, von einer Kundin'} …</b>
     <select data-chg="txkundin" data-id="${t.id}" aria-label="Kundin wählen"><option value="">Kundin wählen …</option><option value="+">＋ Neue Kundin …</option><optgroup label="Kundinnen">${S.kundinnen.slice().sort(sortName).map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</optgroup></select></label>`;
-  else if(!ab.name) h += knopf('txneuform', 'Ja, neue Kundin …', 'Namen eingeben');
-  h += knopf('txpriv', 'Nein, privat', 'zählt nicht als Einnahme', 'nein');
+  else if(!ab.name) h += knopf('txneuform', 'Ja, neue Kundin …', '', 'neu');
+  h += knopf('txpriv', 'Nein, privat', '', 'nein');
   return `<div class="card tx ein"><div class="kopf"><div class="grow"><div class="wer">${esc(name)}</div><div class="small mut">${art} · ${dmy(t.d)}${ab.rest ? ' · ' + esc(ab.rest) : ''}</div></div><b class="num pos betrag">+${fmtA(t.a)}</b></div>
     <div class="q">Ist das eine Zahlung für eine Behandlung?</div><div class="wahlen">${h}</div>
     ${ab.key ? `<label class="chk"><input type="checkbox" id="merk-${t.id}" checked> Antwort für „${esc(name)}“ merken, nächstes Mal geht es automatisch</label>` : ''}</div>`;

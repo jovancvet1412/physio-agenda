@@ -17,13 +17,13 @@
 :root{
   --bg:#f4f1ea; --card:#fffdf8; --ink:#25221d; --mut:#7a7368; --line:#e3ddd1;
   --acc:#2f6f5e; --acc-soft:#dcebe5; --pos:#2f7d4f; --pos-soft:#ddf0e3; --warn:#b5651d; --warn-soft:#f8e6d3;
-  --neg:#b03a2e; --neg-soft:#f6dcd8; --note:#efe9dd; --nt-bg:#fbe3d6; --nt-bd:#d9825b; --heute:rgba(47,111,94,.06);
+  --neg:#b03a2e; --neg-soft:#f6dcd8; --blau:#2c5d8f; --blau-soft:#dfe9f5; --lila:#6a4a92; --lila-soft:#ece5f5; --note:#efe9dd; --nt-bg:#fbe3d6; --nt-bd:#d9825b; --heute:rgba(47,111,94,.06);
   --r:14px; --safe-b:env(safe-area-inset-bottom, 0px); --safe-t:env(safe-area-inset-top, 0px);
 }
 @media (prefers-color-scheme: dark){
   :root{ --bg:#1b1a18; --card:#262421; --ink:#eeeae2; --mut:#a39c90; --line:#3a3732;
     --acc:#7cc4ad; --acc-soft:#2a3d37; --pos:#79c995; --pos-soft:#243829; --warn:#e3a364; --warn-soft:#3d2f20;
-    --neg:#ec8b80; --neg-soft:#41241f; --note:#2f2c28; --nt-bg:#3d2b22; --nt-bd:#d98b67; --heute:rgba(124,196,173,.07); }
+    --neg:#ec8b80; --neg-soft:#41241f; --blau:#8fb9e6; --blau-soft:#223142; --lila:#c3a8e6; --lila-soft:#322a40; --note:#2f2c28; --nt-bg:#3d2b22; --nt-bd:#d98b67; --heute:rgba(124,196,173,.07); }
 }
 *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html,body{ margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust:100%; }
@@ -144,15 +144,19 @@ h2:first-child{ margin-top:4px; }
 .tx.ein .kopf .grow{ flex:1; min-width:0; }
 .tx.ein .wer{ font-size:18px; font-weight:600; line-height:1.25; word-break:break-word; }
 .tx.ein .betrag{ font-size:18px; line-height:1.25; }
-.tx.ein .q{ margin:12px 0 8px; font-weight:600; }
-.wahlen{ display:flex; flex-direction:column; gap:8px; }
-.wahl{ position:relative; display:block; width:100%; text-align:left; border:1.5px solid var(--line); background:var(--bg); border-radius:12px; padding:10px 34px 10px 14px; cursor:pointer; }
-.wahl::after{ content:'›'; position:absolute; right:14px; top:50%; transform:translateY(-52%); font-size:24px; line-height:1; color:var(--mut); }
-.wahl.haupt{ background:var(--acc-soft); border-color:var(--acc); }
-.wahl.haupt::after{ color:var(--acc); }
+.tx.ein .q{ margin:10px 0 6px; font-weight:600; }
+/* Antworten: schmal, jede in ihrer Farbe. Grün = Vorschlag, Blau = neue Kundin, Lila = aus der Liste, Rot = privat */
+.wahlen{ display:flex; flex-direction:column; gap:6px; max-width:440px; }
+.wahl{ position:relative; display:block; width:100%; text-align:left; border:1.5px solid transparent; border-radius:10px; padding:6px 28px 6px 12px; font-size:15px; line-height:1.3; cursor:pointer; }
+.wahl::after{ content:'›'; position:absolute; right:11px; top:50%; transform:translateY(-54%); font-size:20px; line-height:1; color:currentColor; opacity:.7; }
 .wahl b{ display:block; font-weight:600; }
-.wahl span{ display:block; font-size:13px; color:var(--mut); margin-top:1px; }
-.wahl:active{ background:var(--acc-soft); }
+.wahl span{ display:block; font-size:12.5px; color:var(--mut); }
+.wahl.ja{ background:var(--acc-soft); color:var(--acc); }
+.wahl.ja.haupt{ border-color:var(--acc); }
+.wahl.neu{ background:var(--blau-soft); color:var(--blau); }
+.wahl.liste{ background:var(--lila-soft); color:var(--lila); }
+.wahl.nein{ background:var(--neg-soft); color:var(--neg); }
+.wahl:active{ filter:brightness(.95); }
 .wahl select{ position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:16px; }
 .chk{ display:flex; align-items:center; gap:6px; font-size:14px; color:var(--mut); margin-top:8px; }
 .chk input{ width:18px; height:18px; }
