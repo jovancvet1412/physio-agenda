@@ -326,7 +326,7 @@ function txDoneRow(t, zu){
 function viewKonto(){
   const ein = S.tx.filter(t => t.st === 'neu' && t.a > 0).sort((a, b) => a.d.localeCompare(b.d));
   const aus = S.tx.filter(t => t.st === 'neu' && t.a < 0).sort((a, b) => a.d.localeCompare(b.d));
-  let h = `<div class="card"><b>Kontoauszug einlesen</b><div class="small mut">CSV- oder Excel-Datei aus dem E-Banking. Doppelte Buchungen erkennt die App selbst.</div>${importInfo()}
+  let h = `<div class="card"><b>Kontoauszug einlesen</b><div class="small mut">Monatsauszug als PDF, oder CSV- bzw. Excel-Datei aus dem E-Banking. Doppelte Buchungen erkennt die App selbst.</div>${importInfo()}
     <div class="btns"><button class="btn primary" data-act="import">Datei wählen</button><button class="btn" data-act="barausgabe">+ Barausgabe</button>${ein.length ? `<button class="btn" data-act="nochmal">Erneut zuordnen</button>` : ''}${S.demo ? `<button class="btn" data-act="demoimport">Beispiel-Auszug</button>` : ''}</div></div>`;
   if(ein.length) h += `<h2>Zahlungen prüfen (${ein.length})</h2>` + ein.map(txEinCard).join('');
   if(aus.length) h += `<h2>Ausgaben prüfen (${aus.length})</h2><p class="small mut" style="margin:-4px 4px 8px">Weil alles über das Privatkonto läuft: Geschäftliches markieren, der Rest ist privat. Mit „merken“ macht die App das nächstes Mal selbst.</p>` + aus.map(txAusCard).join('') + `<div class="btns" style="margin:0 0 10px"><button class="btn" data-act="restprivat">Alle übrigen Ausgaben privat</button></div>`;
@@ -637,12 +637,15 @@ function einstForm(){
 /* =================== Import =================== */
 async function importFile(f){
   const name = (f.name || '').toLowerCase();
-  if(/\.pdf$/.test(name)) return toast('PDF-Auszüge liest erst die iPhone-App. Bitte im E-Banking als CSV oder Excel exportieren.');
-  if(/\.(png|jpe?g|heic)$/.test(name)) return toast('Bilder kann die App nicht lesen. Bitte eine CSV- oder Excel-Datei wählen.');
+  if(/\.(png|jpe?g|heic)$/.test(name)) return toast('Bilder kann die App nicht lesen. Bitte die PDF-, CSV- oder Excel-Datei aus dem E-Banking wählen.');
   try{
-    const buf = await f.arrayBuffer(); let rows, xlsx = false;
-    if(/\.xlsx$/.test(name)){ rows = xlsxTable(await readXlsx(buf)); xlsx = true; } else rows = parseCSV(decodeText(buf));
-    const im = detectImport(rows, f.name); im.xlsx = xlsx;
+    const buf = await f.arrayBuffer(); let rows, xlsx = false, bank = '';
+    if(/\.pdf$/.test(name) || /^%PDF/.test(new TextDecoder('latin1').decode(new Uint8Array(buf, 0, Math.min(5, buf.byteLength))))){
+      const p = await PdfAuszug.lesen(buf); rows = p.rows; bank = p.bank;
+      if(!rows.length) return toast('In diesem PDF wurde keine Tabelle mit Buchungen gefunden. Bitte den Auszug als CSV- oder Excel-Datei wählen.');
+    }
+    else if(/\.xlsx$/.test(name)){ rows = xlsxTable(await readXlsx(buf)); xlsx = true; } else rows = parseCSV(decodeText(buf));
+    const im = detectImport(rows, f.name); im.xlsx = xlsx; if(!im.acc) im.acc = bank;
     importRows(importRowsOf(im, S.einst.konto || im.acc), saldoCheck(im), f.name);
   }catch(e){ toast('Die Datei konnte nicht gelesen werden: ' + (e && e.message || e)); }
 }

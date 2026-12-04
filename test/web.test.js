@@ -87,7 +87,7 @@ function fakeSW(mitController){
   W.speicher.set('physio-agenda-alt', new Map()); W.speicher.set('andere-seite', new Map());
   await W.ereignis('install');
   const neuer = W.speicher.get('physio-agenda-abc12345');
-  eq('Alle Dateien abgelegt', neuer.size, 12);
+  eq('Alle Dateien abgelegt', neuer.size, 13);
   eq('Beim Ablegen am HTTP-Cache vorbei', W.netz.letzterCache, 'reload');
   eq('Sofort übernehmen', W.status.skip, 1);
   await W.ereignis('activate');

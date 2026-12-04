@@ -185,7 +185,7 @@ input[type=file]{ display:none; }
 </nav>
 <div class="sheet hidden" id="sheet"><div class="box"><div class="sh"><button data-act="sclose">Abbrechen</button><b id="stitle"></b><span style="width:70px"></span></div><div class="sb" id="sbody"></div></div></div>
 <div class="toast" id="toast"></div>
-<input type="file" id="fImport" accept=".csv,.txt,.xlsx,.pdf,text/csv">
+<input type="file" id="fImport" accept=".pdf,.csv,.txt,.xlsx,application/pdf,text/csv">
 <input type="file" id="fRestore" accept=".json,application/json">
 <datalist id="dlPferde"></datalist><datalist id="dlKundinnen"></datalist><datalist id="dlOrte"></datalist>
 <datalist id="dlArten"><option value="Behandlung"><option value="Kontrolle"><option value="Erstbehandlung"><option value="Anfahrt"><option value="Ausfall"></datalist>
@@ -193,6 +193,7 @@ input[type=file]{ display:none; }
 <script src="native.js"></script>
 <script src="web.js"></script>
 <script src="bank.js"></script>
+<script src="pdf.js"></script>
 <script src="abgleich-konfig.js"></script>
 <script src="abgleich.js"></script>
 <script src="app.js"></script>

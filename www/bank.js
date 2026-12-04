@@ -88,9 +88,17 @@ function cleanBankText(s){
   s = String(s||'').replace(/\s+/g, ' ').trim();
   let ref = null; const cut = /\s*\.\.\.$/.test(s);
   if(cut) s = s.replace(/\s*\.\.\.$/, '');
+  // ZKB: „Einkauf ZKB Visa Debit Card Nr. xxxx 1234 Laden“, „Gutschrift TWINT: NAME, VORNAME +41…, Auftrags-Nr. 2“,
+  // „Gutschrift, Auftrags-Nr. Z26… Name Adresse“, „Belastung (1) Lastschrift mit Widerspruch, Auftrags-Nr. … Firma“
+  s = s.replace(/\b(?:ZKB\s+)?(?:Visa|Mastercard|Maestro)\s+Debit(?:\s+Card)?\s+Nr\.?\s*x+\s*\d{4}\s*/i, '')
+       .replace(/^(Gutschrift|Belastung)\s+TWINT:\s*,?\s*/i, 'TWINT $1 ')
+       .replace(/^Belastung\s+\(\d+\)\s+Lastschrift(?:\s+mit\s+Widerspruch)?/i, 'Lastschrift')
+       .replace(/^Belastung\s+\(\d+\)\s*/i, 'Belastung ');
+  const auftrag = s.match(/,?\s*Auftrags-Nr\.\s*([A-Z0-9]+)/i);
+  if(auftrag){ if(auftrag[1].length >= 8) ref = auftrag[1]; s = s.replace(auftrag[0], ' '); }
   const m = s.match(/^(.{3,45}?) \/ (\d{8,12})(?:\s+(.*))?$/);
   if(m){ ref = m[2]; s = (m[1] + ' ' + (m[3]||'').replace(/^Bezugsort:\s*/i, '')).trim(); }
-  s = s.replace(/'?\+\d{6,}/g, ' ').replace(/\s\d{2}\.\d{2}\.\d{2}\s*\/?\s*$/, '').replace(/\s+\/\s*$/, '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/'?\+\d{6,}/g, ' ').replace(/\s\d{2}\.\d{2}\.\d{2}\s*\/?\s*$/, '').replace(/\s+\/\s*$/, '').replace(/\s+/g, ' ').replace(/\s+,/g, ',').replace(/[,\s]+$/, '').trim();
   return {t: cut ? s + ' …' : s, ref};
 }
 function rowAmount(im, r){

@@ -44,7 +44,7 @@ Unten sind fünf Reiter: **Agenda**, **Offen**, **Konto**, **Übersicht** und **
 
 ### Konto
 - **Auszug einlesen:**
-  - Die CSV- oder Excel-Datei aus dem E-Banking wählen.
+  - Den Monatsauszug als PDF wählen, oder eine CSV- oder Excel-Datei aus dem E-Banking. Getestet mit dem PDF-Auszug der ZKB.
   - Die App prüft den Saldo und erkennt Buchungen, die sie schon hat.
 - **Zahlungen zuordnen:**
   - Passen Name und Betrag, hakt die App die Behandlung selbst ab.
@@ -87,7 +87,7 @@ Unten sind fünf Reiter: **Agenda**, **Offen**, **Konto**, **Übersicht** und **
 - Die Daten liegen in der App auf diesem iPhone. **Wird das Symbol gelöscht, sind sie weg**, ausser der Abgleich ist eingeschaltet. Dasselbe kann passieren, wenn in den Einstellungen die Website-Daten von Safari gelöscht werden.
 - Darum regelmässig sichern: **Übersicht** › **Sicherung speichern** › **In Dateien sichern** › **iCloud Drive**. Ist die letzte Sicherung älter als 14 Tage, erinnert die App daran.
 - Zurückholen geht über **Sicherung laden**, z.B. auf einem neuen iPhone.
-- Kontoauszüge: Die CSV- oder Excel-Datei aus dem E-Banking aufs iPhone holen (per AirDrop, Mail oder iCloud Drive) und in der App unter **Konto › Auszug einlesen** wählen.
+- Kontoauszüge: Den PDF-Auszug (oder die CSV- oder Excel-Datei) aus dem E-Banking aufs iPhone holen (per AirDrop, Mail oder iCloud Drive) und in der App unter **Konto › Auszug einlesen** wählen.
 
 ## Neue Versionen
 
@@ -100,5 +100,5 @@ Die gleiche Adresse geht auch in Safari auf dem Mac. Ab macOS Sonoma lässt sie 
 ## Grenzen
 
 - Der Abgleich zwischen Geräten braucht einmal ein Firebase-Projekt ([ABGLEICH.md](ABGLEICH.md)). Ohne geht es nur über eine Sicherung.
-- PDF-Auszüge liest die App noch nicht.
+- PDF-Auszüge: Die App braucht eine Tabelle mit Datum und Beträgen, wie im ZKB-Monatsauszug. Gescannte PDFs (nur Bild, kein Text) und verschlüsselte PDFs gehen nicht. Auf dem iPhone braucht es iOS 16.4 oder neuer.
 - Später doch als echte App über TestFlight: siehe [IPHONE.md](IPHONE.md). Die Daten kommen dann über eine Sicherung mit.

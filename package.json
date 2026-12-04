@@ -5,7 +5,7 @@
   "description": "Agenda und Finanzen fÃ¼r eine selbststÃ¤ndige Pferdephysiotherapeutin",
   "scripts": {
     "postinstall": "node tools/capacitor-js.js",
-    "test": "node test/bank.test.js && node test/native.test.js && node test/web.test.js && node test/abgleich.test.js",
+    "test": "node test/bank.test.js && node test/pdf.test.js && node test/native.test.js && node test/web.test.js && node test/abgleich.test.js",
     "sync": "cap sync ios",
     "ios": "cap sync ios && cap open ios",
     "bilder": "node tools/bilder.js",

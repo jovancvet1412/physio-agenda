@@ -88,5 +88,18 @@ eq('Umlaute', B.norm('Müller-Lüdi Zoë'), 'mueller luedi zoe');
 eq('Zahler-Schlüssel', B.zahlerKey('Gutschrift TWINT von Ueli Graf'), 'ueli graf');
 eq('Zahler-Schlüssel ohne TWINT-Vorsatz', B.zahlerKey('TWINT Gutschrift von Lea Frei +41790000000'), 'lea frei');
 
+// --- ZKB-Buchungstexte (erfundene Namen) ---
+const zkb = s => B.cleanBankText(s);
+eq('ZKB: Karte weg, Laden bleibt', zkb('Einkauf ZKB Visa Debit Card Nr. xxxx 1234 Bäckerei Muster 0000 Musterdorf'), {t: 'Einkauf Bäckerei Muster 0000 Musterdorf', ref: null});
+eq('ZKB: TWINT-Gutschrift', zkb('Gutschrift TWINT: BEISPIEL, LEA +41790000001, Auftrags-Nr. 2'), {t: 'TWINT Gutschrift BEISPIEL, LEA', ref: null});
+eq('ZKB: TWINT-Belastung ohne Nachname', zkb('Belastung TWINT: , MAX TEST +41790000002, Auftrags-Nr. 1'), {t: 'TWINT Belastung MAX TEST', ref: null});
+eq('ZKB: Überweisung mit Auftragsnummer', zkb('Gutschrift, Auftrags-Nr. Z261234567890 Muster-Test, Anna Dorfstrasse 1 8000 Zürich CH'), {t: 'Gutschrift Muster-Test, Anna Dorfstrasse 1 8000 Zürich CH', ref: 'Z261234567890'});
+eq('ZKB: Lastschrift', zkb('Belastung (1) Lastschrift mit Widerspruch, Auftrags-Nr. Z269876543210 Beispiel Kartenfirma AG'), {t: 'Lastschrift Beispiel Kartenfirma AG', ref: 'Z269876543210'});
+eq('ZKB: Dauerauftrag', zkb('Belastung (4) Dauerauftrag, Auftrags-Nr. Z261111111111'), {t: 'Belastung Dauerauftrag', ref: 'Z261111111111'});
+eq('ZKB: Zahler-Schlüssel TWINT', B.zahlerKey('TWINT Gutschrift BEISPIEL, LEA'), 'beispiel');
+eq('ZKB: Zahler-Schlüssel Überweisung', B.zahlerKey('Gutschrift Muster-Test, Anna Dorfstrasse 1 8000 Zürich CH'), 'muster-test');
+eq('ZKB: Name „NACHNAME, VORNAME“ passt zur Kundin', B.nameScore({name: 'Lea Beispiel'}, 'TWINT Gutschrift BEISPIEL, LEA', 'beispiel'), 3);
+eq('ZKB: Ausgaben-Schlüssel ohne Karte', B.payeeKey('Einkauf Bäckerei Muster 0000 Musterdorf'), 'bäckerei muster musterdorf');
+
 console.log(bad ? `${bad} Fehler, ${ok} ok` : `Alle ${ok} Tests ok`);
 process.exit(bad ? 1 : 0);

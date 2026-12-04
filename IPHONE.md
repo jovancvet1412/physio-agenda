@@ -89,7 +89,7 @@ Beim Signieren legt Xcode in deinem Apple-Konto bei Bedarf Zertifikate „Create
 - Die Daten liegen im Speicher der App und zusätzlich als Datei in **Dateien › Auf meinem iPhone › Physio-Agenda**. Jeden Tag bleibt dort eine Kopie im Ordner **Sicherungen** (die letzten 30 Tage).
 - Dieser Ordner ist im iCloud-Backup des iPhones enthalten. Neue Builds und Updates lassen die Daten in Ruhe.
 - **Wird die App gelöscht, sind auch die Daten und die Kopien weg.** Darum ab und zu unter Übersicht › Einstellungen › **Sicherung speichern** › **In Dateien sichern** › iCloud Drive wählen. Laden geht über **Sicherung laden**.
-- Kontoauszüge: Die CSV- oder Excel-Datei aus dem E-Banking per AirDrop, Mail oder iCloud Drive aufs iPhone holen und in der App unter **Konto › Auszug einlesen** wählen. PDF-Auszüge liest die App noch nicht.
+- Kontoauszüge: Den PDF-Auszug (oder die CSV- oder Excel-Datei) aus dem E-Banking per AirDrop, Mail oder iCloud Drive aufs iPhone holen und in der App unter **Konto › Auszug einlesen** wählen.
 
 ## Was noch nicht getestet ist
 
