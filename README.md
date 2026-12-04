@@ -2,7 +2,7 @@
 
 Agenda und Finanzen für eine selbstständige Pferdephysiotherapeutin: Termine mit Pferd, Besitzerin und Preis eintragen, Kontoauszüge einlesen und Zahlungen automatisch abhaken lassen, geschäftliche Ausgaben vom Privatkonto trennen.
 
-Alle Daten bleiben auf dem Gerät (`localStorage`). Es gibt keinen Server, kein Konto und kein Claude im Betrieb.
+Alle Daten liegen auf dem Gerät (`localStorage`). Es gibt kein Konto und kein Claude im Betrieb. Wer Handy und Computer abgleichen will, schaltet den verschlüsselten Abgleich ein (siehe unten).
 
 ## Ausprobieren
 
@@ -10,7 +10,7 @@ Alle Daten bleiben auf dem Gerät (`localStorage`). Es gibt keinen Server, kein 
 
 Aufs iPhone: als kostenlose **Web-App** über Safari, siehe **[WEBAPP.md](WEBAPP.md)**. Eine echte iPhone-App über TestFlight ist vorbereitet, aber nicht im Einsatz: **[IPHONE.md](IPHONE.md)**.
 
-## Was die App kann (Version 0.4)
+## Was die App kann (Version 0.5)
 
 - **Agenda** als Kalender ähnlich wie Outlook, mit drei Ansichten:
   - **Woche:** Stundenraster. Behandlungen sind grün, Notizen und Schule orange. Der Zahlungsstand steht als ✓ (bezahlt) oder ● (offen, rot wenn überfällig). Ein Tipp in eine freie Stelle trägt dort einen Termin ein.
@@ -29,6 +29,7 @@ Aufs iPhone: als kostenlose **Web-App** über Safari, siehe **[WEBAPP.md](WEBAPP
 - **Kundinnen** mit Telefon, Stall, üblichem Preis, Pferden und gemerkten Zahlern.
 - **Sicherung** als Datei speichern und wieder laden. Auf iPhone und iPad über das Teilen-Menü („In Dateien sichern“).
 - **Web-App**: läuft vom Home-Bildschirm aus auch ohne Internet und holt neue Versionen von selbst.
+- **Abgleich** zwischen iPhone und Mac über einen Abgleich-Code, ohne Konto. Alles wird auf dem Gerät verschlüsselt, bevor es zu Google Firebase geht. Bei einem Konflikt gilt die spätere Änderung. Einrichten und Benutzen: **[ABGLEICH.md](ABGLEICH.md)**.
 
 ## Aufbau
 
@@ -38,6 +39,8 @@ www/app.js            Ansichten, Bearbeiten, Import-Ablauf, Beispieldaten
 www/bank.js           Kontoauszug lesen und Zahlungen zuordnen (ohne Bibliotheken)
 www/web.js            Web-App: Offline-Speicher starten, Teilen-Menü, Home-Bildschirm erkennen
 www/sw.js             Service Worker: alle Dateien für den Betrieb ohne Internet
+www/abgleich.js       Abgleich zwischen Geräten: verschlüsseln, über Firestore senden und holen
+www/abgleich-konfig.js  Firebase-Projekt für den Abgleich (nicht geheim; leer = kein Abgleich)
 www/manifest.webmanifest  Name, Symbol und Farben für den Home-Bildschirm
 www/native.js         Nur in der iPhone-App (Capacitor): Daten als Datei, tägliche Kopien, Teilen-Menü
 www/capacitor.js      Capacitor-Laufzeit (wird bei npm install aktualisiert)

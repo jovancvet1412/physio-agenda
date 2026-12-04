@@ -39,11 +39,15 @@ function ladeDaten(raw){
 let S = null;
 try{ S = ladeDaten(localStorage.getItem(KEY)); }catch(e){}
 if(!S) S = leer();
+// Abgleich mit anderen Geräten (abgleich.js), nur wenn ein Firebase-Projekt eingetragen ist (abgleich-konfig.js)
+const ABGL = typeof Abgleich !== 'undefined' && Abgleich && Abgleich.bereit() ? Abgleich : null;
+const abglAn = () => !!(ABGL && ABGL.aktiv());
 function save(){
   S.geaendert = new Date().toISOString();
   const text = JSON.stringify(S);
   try{ localStorage.setItem(KEY, text); }catch(e){ if(!Nativ.aktiv) toast('Speichern fehlgeschlagen. Ist der Speicher voll?'); }
   if(Nativ.aktiv) Nativ.speichern(text);
+  if(ABGL) ABGL.gespeichert();
 }
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
@@ -94,7 +98,10 @@ function offenFaellig(){
 let toastT;
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2800); }
 function openSheet(title, html){ $('#stitle').textContent = title; $('#sbody').innerHTML = html; $('#sheet').classList.remove('hidden'); $('#sbody').scrollTop = 0; document.body.style.overflow = 'hidden'; }
-function closeSheet(){ $('#sheet').classList.add('hidden'); document.body.style.overflow = ''; D = null; }
+function closeSheet(){ $('#sheet').classList.add('hidden'); document.body.style.overflow = ''; D = null; spaeterZeigen(); }
+// Änderungen vom anderen Gerät erst zeigen, wenn kein Formular und keine Rückfrage mehr offen ist
+const ruhig = () => $('#sheet').classList.contains('hidden') && !document.querySelector('.frage');
+function spaeterZeigen(){ if(U.spaeter) setTimeout(() => { if(U.spaeter && ruhig()){ U.spaeter = false; render(); } }, 0); }
 /* Datei weitergeben: auf iPhone und iPad das Teilen-Menü öffnen, sonst herunterladen. true = erledigt, false = abgebrochen. */
 async function download(name, text, type){
   if(Nativ.aktiv){
@@ -114,7 +121,7 @@ function waehle(text, knoepfe, abbrechen = true){
     d.innerHTML = `<div class="box" role="alertdialog" aria-modal="true"><p>${esc(text)}</p><div class="btns">${abbrechen ? '<button class="btn" data-f="0">Abbrechen</button>' : ''}${knoepfe.map(b => `<button class="btn ${b.art || ''}" data-f="${esc(b.k)}">${esc(b.l)}</button>`).join('')}</div></div>`;
     d.addEventListener('click', e => {
       const b = e.target.closest('[data-f]'); if(!b && e.target !== d) return;
-      e.stopPropagation(); d.remove(); res(b && b.dataset.f !== '0' ? b.dataset.f : null);
+      e.stopPropagation(); d.remove(); res(b && b.dataset.f !== '0' ? b.dataset.f : null); spaeterZeigen();
     });
     document.body.appendChild(d); const alle = d.querySelectorAll('[data-f]'); alle[alle.length - 1].focus();
   });
@@ -187,7 +194,7 @@ const katKlasse = tm => tm.typ === 'notiz' ? 'k-notiz' : 'k-beh';
 function viewAgenda(){
   let h = '';
   if(!Nativ.aktiv && Web.ios && !Web.homescreen) h += `<div class="card" style="border-color:var(--acc)"><b>Als App auf den Home-Bildschirm</b><p class="small mut" style="margin:6px 0 0">Tippe in Safari auf <b>Teilen</b> (bei neueren iPhones zuerst auf <b>⋯</b>) und dann auf <b>Zum Home-Bildschirm</b>. Öffne die App danach immer über das neue Symbol: So läuft sie auch ohne Internet. Safari und das Symbol haben getrennte Daten.</p></div>`;
-  if(!S.termine.length && !S.kundinnen.length) h += `<div class="card"><b>Willkommen!</b><p class="mut" style="margin:6px 0 0">Mit <b>+</b> trägst du einen Termin ein. Neue Pferde und Kundinnen legt die App dabei gleich mit an. Wenn du zuerst sehen möchtest, wie alles zusammenspielt, lade die Beispieldaten.</p><div class="btns"><button class="btn primary" data-act="demo">Beispieldaten ansehen</button></div></div>`;
+  if(!S.termine.length && !S.kundinnen.length) h += `<div class="card"><b>Willkommen!</b><p class="mut" style="margin:6px 0 0">Mit <b>+</b> trägst du einen Termin ein. Neue Pferde und Kundinnen legt die App dabei gleich mit an. ${abglAn() ? '' : 'Wenn du zuerst sehen möchtest, wie alles zusammenspielt, lade die Beispieldaten.'}</p>${abglAn() ? '' : '<div class="btns"><button class="btn primary" data-act="demo">Beispieldaten ansehen</button></div>'}</div>`;
   h += `<div class="seg ansicht">${[['liste','Liste'],['woche','Woche'],['monat','Monat']].map(([v, l]) => `<button data-act="ansicht" data-v="${v}" class="${U.ansicht === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   if(U.ansicht === 'monat') return h + viewMonat();
   const mo = U.woche, t = today();
@@ -357,7 +364,9 @@ function viewUebersicht(){
   const res = r2(e.total - a.total);
   let h = `<div class="weekbar"><button data-act="mon" data-n="-1" aria-label="Monat zurück">‹</button><div class="t"><b>${monatName(ym)}</b></div><button data-act="mon" data-n="1" aria-label="Monat vor">›</button></div>`;
   const alt = S.sicherung ? daysBetween(S.sicherung, today()) : null;
-  if((S.termine.length || S.tx.length) && (alt === null || alt > (Nativ.aktiv ? 30 : 14))) h += `<div class="card" style="border-color:var(--warn)"><b class="warn">Sicherung</b><div class="small mut">${alt === null ? 'Es gibt noch keine Sicherung.' : `Die letzte Sicherung ist ${alt} Tage alt.`} ${Nativ.aktiv ? 'Die täglichen Kopien liegen nur auf diesem iPhone. Speichere eine Sicherung in iCloud Drive.' : 'Die Daten liegen nur auf diesem Gerät.'}</div><div class="btns"><button class="btn small primary" data-act="backup">Jetzt sichern</button></div></div>`;
+  if((S.termine.length || S.tx.length) && (alt === null || alt > (Nativ.aktiv ? 30 : 14))) h += `<div class="card" style="border-color:var(--warn)"><b class="warn">Sicherung</b><div class="small mut">${alt === null ? 'Es gibt noch keine Sicherung.' : `Die letzte Sicherung ist ${alt} Tage alt.`} ${abglAn() ? 'Der Abgleich ist keine Sicherung: Was du löschst, verschwindet auf allen Geräten.' : Nativ.aktiv ? 'Die täglichen Kopien liegen nur auf diesem iPhone. Speichere eine Sicherung in iCloud Drive.' : 'Die Daten liegen nur auf diesem Gerät.'}</div><div class="btns"><button class="btn small primary" data-act="backup">Jetzt sichern</button></div></div>`;
+  const ab = abglAn() && ABGL.status();
+  if(ab && ab.fehler && (!ab.zuletzt || Date.now() - Date.parse(ab.zuletzt) > 2 * 86400000)) h += `<div class="card" style="border-color:var(--warn)"><b class="warn">Abgleich</b><div class="small mut">${ab.zuletzt ? `Seit ${zeitpunkt(ab.zuletzt)} nicht mehr abgeglichen.` : 'Noch nie abgeglichen.'} ${esc(ab.fehler)}</div><div class="btns"><button class="btn small" data-act="abgljetzt">Nochmals versuchen</button></div></div>`;
   h += `<div class="kpi">
     <div class="card"><div class="l">Eingenommen</div><div class="v pos">${chf(e.total)}</div></div>
     <div class="card"><div class="l">Ausgaben</div><div class="v">${chf(a.total)}</div></div>
@@ -555,6 +564,55 @@ function erinnerText(kid){
 }
 function telIntl(tel){ let t = String(tel||'').replace(/[^\d+]/g, ''); if(t.startsWith('+')) return t.slice(1); if(t.startsWith('00')) return t.slice(2); if(t.startsWith('0')) return '41' + t.slice(1); return t; }
 
+/* ---------- Abgleich ---------- */
+const VOR_ABGLEICH = 'physioAgenda.vorAbgleich';
+function zeitpunkt(iso){
+  const t = new Date(iso); if(isNaN(t)) return '';
+  const d = ymd(t), z = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+  return d === today() ? `heute ${z}` : d === addDays(today(), -1) ? `gestern ${z}` : `${dmy(d)} ${z}`;
+}
+const eigeneDaten = () => !S.demo && !!(S.termine.length || S.kundinnen.length || S.tx.length);
+function vorAbgleich(){ try{ return JSON.parse(localStorage.getItem(VOR_ABGLEICH)); }catch(e){ return null; } }
+// Stand vor dem ersten Abgleich aufbewahren (nur eigene Daten)
+function merkeVorAbgleich(){ if(eigeneDaten()) try{ localStorage.setItem(VOR_ABGLEICH, JSON.stringify({am: today(), daten: S})); }catch(e){} }
+function abglInhalt(){
+  const st = ABGL.status();
+  if(!st.an) return `<p class="small mut" style="margin:0 4px">Damit siehst du auf dem Handy und auf dem Computer dieselben Termine, Kundinnen und Buchungen. Änderungen gehen nach wenigen Sekunden ans andere Gerät. Alles wird vorher auf dem Gerät verschlüsselt. Lesen kann es nur, wer den Abgleich-Code kennt.</p>
+    <p class="small mut" style="margin:6px 4px 0">Zuerst auf dem Gerät mit deinen Daten „Abgleich einschalten“ tippen, dann auf dem anderen Gerät den Code eingeben.</p>
+    <div class="btns"><button class="btn primary" data-act="abglneu">Abgleich einschalten</button><button class="btn" data-act="abglcode">Code vom anderen Gerät eingeben</button></div>`;
+  const wann = st.laeuft ? 'Gleicht gerade ab …' : st.zuletzt ? `Zuletzt abgeglichen: ${zeitpunkt(st.zuletzt)}.` : 'Noch nicht abgeglichen.';
+  const v = vorAbgleich();
+  return `<p class="small" style="margin:0 4px"><b class="pos">Eingeschaltet.</b> <span class="mut">${esc(wann)}</span></p>${st.fehler ? `<p class="small warn" style="margin:4px 4px 0">${esc(st.fehler)}</p>` : ''}
+    <div class="btns"><button class="btn" data-act="abgljetzt">Jetzt abgleichen</button><button class="btn" data-act="abglzeigen">Code anzeigen</button><button class="btn danger" data-act="abglaus">Ausschalten</button></div>
+    ${v && v.daten ? `<p class="small mut" style="margin:6px 4px 0">Der Stand vor dem ersten Abgleich (${dmy(v.am)}) ist auf diesem Gerät aufbewahrt.</p><div class="btns"><button class="btn small" data-act="abglvorher">Stand vor dem Abgleich speichern</button></div>` : ''}`;
+}
+function abglStatus(){ const a = $('#abgl'); if(a) a.innerHTML = abglInhalt(); }
+function codeBlatt(code, text){
+  openSheet('Abgleich-Code', `<p style="margin-top:0">${text}</p>
+    <div class="abgl-code" id="abglCode">${esc(code)}</div>
+    <div class="btns"><button class="btn" data-act="abglkopie" data-code="${esc(code)}">Code kopieren</button><button class="btn primary" data-act="sclose">Fertig</button></div>
+    <p class="small mut" id="abglInfo"></p>
+    <p class="small mut">${Web.ios ? 'Tipp: Was du auf dem iPhone kopierst, kannst du auf dem Mac einfügen und umgekehrt (gleiche Apple-ID, WLAN und Bluetooth an).' : 'Tipp: Was du auf dem Mac kopierst, kannst du auf dem iPhone einfügen und umgekehrt (gleiche Apple-ID, WLAN und Bluetooth an).'}</p>
+    <p class="small mut">Bewahre den Code auf wie ein Passwort, zum Beispiel in den Notizen oder im Schlüsselbund. Wer ihn kennt, kann deine Daten lesen. Gib ihn niemandem weiter.</p>`);
+}
+// Änderungen vom anderen Gerät sind in S übernommen: hier speichern (ohne neuen Abgleich) und zeigen
+function vomAnderenGeraet(n){
+  const text = JSON.stringify(S);
+  try{ localStorage.setItem(KEY, text); }catch(e){}
+  if(Nativ.aktiv) Nativ.speichern(text);
+  if(ruhig()) render(); else U.spaeter = true;
+  toast(n === 1 ? '1 Änderung vom anderen Gerät übernommen' : `${n} Änderungen vom anderen Gerät übernommen`);
+}
+let abglGestartet = false;
+function abglStarten(){
+  if(!ABGL) return;
+  ABGL.start({daten: () => S, angewendet: vomAnderenGeraet, status: abglStatus});
+  if(abglGestartet) return; abglGestartet = true;
+  setInterval(() => { if(document.visibilityState === 'visible') ABGL.jetzt(); }, 30000);
+  document.addEventListener('visibilitychange', () => ABGL.jetzt());   // beim Öffnen holen, beim Wegwechseln senden
+  window.addEventListener('online', () => ABGL.jetzt());
+}
+
 /* ---------- Einstellungen ---------- */
 function einstForm(){
   const E = S.einst, R = S.regeln;
@@ -566,7 +624,8 @@ function einstForm(){
     <label class="f">Erinnerungstext. Platzhalter: {vorname}, {liste}, {betrag}, {inhaberin}<textarea id="eVorl" rows="7">${esc(E.vorlage)}</textarea></label>
     <div class="btns"><button class="btn primary" data-act="esave">Speichern</button></div>
     <h2>Gemerkte Regeln</h2>${regeln.length ? `<div class="card list">${regeln.map(r => `<div class="row"><div class="grow"><div>${esc(r.k)}</div><div class="small mut">${esc(r.l)}</div></div><button class="btn small" data-act="rdel" data-typ="${r.typ}" data-k="${esc(r.k)}">Entfernen</button></div>`).join('')}</div>` : '<p class="small mut">Noch keine. Sie entstehen, wenn du im Konto „merken“ angekreuzt lässt.</p>'}
-    <h2>Sicherung</h2><p class="small mut" style="margin:0 4px">${Nativ.aktiv
+    ${ABGL ? `<h2>Abgleich mit anderen Geräten</h2><div id="abgl">${abglInhalt()}</div>` : ''}
+    <h2>Sicherung</h2><p class="small mut" style="margin:0 4px">${abglAn() ? `Der Abgleich ist keine Sicherung: Was du auf einem Gerät löschst oder änderst, ändert sich auch auf den anderen. Speichere darum trotzdem ab und zu eine Sicherung${Web.ios || Nativ.aktiv ? ': „Sicherung speichern“ und dann „In Dateien sichern“ › iCloud Drive.' : ', z.B. in iCloud Drive.'}` : Nativ.aktiv
       ? 'Die App legt jeden Tag eine Kopie ab: Dateien › Auf meinem iPhone › Physio-Agenda › Sicherungen (die letzten 30 Tage, im iCloud-Backup des iPhones enthalten). Falls das iPhone verloren geht, hilft nur eine Sicherung ausserhalb: Tippe auf „Sicherung speichern“ und wähle „In Dateien sichern“ › iCloud Drive.'
       : `Die Daten liegen nur auf diesem Gerät, in dieser App. Wird sie gelöscht, sind die Daten weg. Speichere darum regelmässig eine Sicherung${Web.ios ? ': „Sicherung speichern“ und dann „In Dateien sichern“ › iCloud Drive.' : ', z.B. in iCloud Drive.'}`}${S.sicherung ? ` Letzte Sicherung: ${dmy(S.sicherung)}.` : ''}</p>
     <div class="btns"><button class="btn" data-act="backup">Sicherung speichern</button><button class="btn" data-act="restore">Sicherung laden</button></div>
@@ -772,8 +831,56 @@ const ACT = {
     if(!ok) return; S.sicherung = t; save(); render(); toast('Sicherung gespeichert');
   },
   restore: () => $('#fRestore').click(),
-  demo: async () => { if((S.termine.length || S.tx.length) && !S.demo && !await frage('Die Beispieldaten ersetzen alle eigenen Daten. Fortfahren?', 'Ersetzen', true)) return; S = demoDaten(); save(); closeSheet(); U.tab = 'agenda'; U.woche = monday(today()); render(); toast('Beispieldaten geladen. Tipp: Im Konto den Beispiel-Auszug einlesen.'); },
-  wipe: async () => { if(!await frage('Wirklich alle Termine, Kundinnen und Buchungen auf diesem Gerät löschen? Das lässt sich nicht rückgängig machen.', 'Alles löschen', true)) return; S = leer(); save(); closeSheet(); U.tab = 'agenda'; render(); toast('Alle Daten gelöscht'); },
+  demo: async () => { if(abglAn()) return toast('Solange der Abgleich eingeschaltet ist, lassen sich keine Beispieldaten laden.');
+    if((S.termine.length || S.tx.length) && !S.demo && !await frage('Die Beispieldaten ersetzen alle eigenen Daten. Fortfahren?', 'Ersetzen', true)) return; S = demoDaten(); save(); closeSheet(); U.tab = 'agenda'; U.woche = monday(today()); render(); toast('Beispieldaten geladen. Tipp: Im Konto den Beispiel-Auszug einlesen.'); },
+  wipe: async () => { if(!await frage(abglAn() ? 'Wirklich alle Termine, Kundinnen und Buchungen löschen? Der Abgleich löscht sie auch auf deinen anderen Geräten. Das lässt sich nicht rückgängig machen.' : 'Wirklich alle Termine, Kundinnen und Buchungen auf diesem Gerät löschen? Das lässt sich nicht rückgängig machen.', 'Alles löschen', true)) return; S = leer(); save(); closeSheet(); U.tab = 'agenda'; render(); toast('Alle Daten gelöscht'); },
+  // Abgleich
+  abglneu: async () => {
+    if(S.demo){ if(!await frage('Auf diesem Gerät sind die Beispieldaten geladen. Sie werden nicht abgeglichen, sondern zuerst gelöscht.', 'Löschen und weiter', true)) return; S = leer(); save(); render(); }
+    merkeVorAbgleich();
+    const code = ABGL.neuerCode(), stand = eigeneDaten() ? Date.parse(S.geaendert) || 0 : 0;
+    codeBlatt(code, 'Gib diesen Code auf dem anderen Gerät ein: Einstellungen › Abgleich › „Code vom anderen Gerät eingeben“.');
+    $('#abglInfo').textContent = 'Deine Daten werden verschlüsselt hochgeladen …';
+    const r = await ABGL.einschalten(code, {stand}), i = $('#abglInfo');
+    if(i) i.innerHTML = r.fehler ? `<span class="warn">${esc(r.fehler)}</span> Der Abgleich ist trotzdem eingeschaltet und versucht es später nochmals.` : '<b class="pos">Fertig.</b> Deine Daten sind verschlüsselt gespeichert. Gib den Code jetzt auf dem anderen Gerät ein.';
+    abglStatus();
+  },
+  abglcode: () => openSheet('Code eingeben', `<p style="margin-top:0">Gib den Abgleich-Code vom anderen Gerät ein. Du findest ihn dort unter Einstellungen › Abgleich › „Code anzeigen“.</p>
+    <label class="f">Abgleich-Code<input id="abglEin" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></label>
+    <div class="btns"><button class="btn primary" data-act="abglstart">Abgleichen</button></div><p class="small mut" id="abglInfo"></p>`),
+  abglstart: async el => {
+    const code = $('#abglEin').value, info = t => { const i = $('#abglInfo'); if(i) i.innerHTML = t; };
+    if(!ABGL.pruefeCode(code)) return info('<span class="warn">Dieser Code stimmt nicht. Prüfe jedes Zeichen; Gross- und Kleinschreibung spielen keine Rolle.</span>');
+    el.disabled = true; info('Prüfe den Code …');
+    const g = await ABGL.gibtEs(code); el.disabled = false;
+    if(g.fehler) return info(`<span class="warn">${esc(g.fehler)}</span>`);
+    if(!g.da) return info('<span class="warn">Unter diesem Code ist nichts gespeichert.</span> Ist der Abgleich auf dem anderen Gerät eingeschaltet? Stimmt der Code?');
+    let opt = {stand: 0};
+    if(eigeneDaten()){
+      info('');
+      const anz = [[S.termine.length, 'Termin', 'Termine'], [S.kundinnen.length, 'Kundin', 'Kundinnen'], [S.tx.length, 'Buchung', 'Buchungen']].filter(x => x[0]).map(x => `${x[0]} ${x[0] === 1 ? x[1] : x[2]}`);
+      const w = await waehle(`Auf diesem Gerät sind schon ${anz.length > 1 ? anz.slice(0, -1).join(', ') + ' und ' + anz[anz.length - 1] : anz[0]} gespeichert. Was soll damit geschehen?`,
+        [{k: 'z', l: 'Mit dem anderen Gerät zusammenführen', art: 'primary'}, {k: 'e', l: 'Durch die Daten vom anderen Gerät ersetzen', art: 'danger'}]);
+      if(!w) return;
+      merkeVorAbgleich();
+      if(w === 'z') opt = {stand: Date.parse(S.geaendert) || 0, verbinden: true}; else { S = leer(); save(); }
+    } else if(S.demo){ S = leer(); save(); }
+    el.disabled = true; info('Die Daten werden geholt …');
+    const r = await ABGL.einschalten(code, opt);
+    closeSheet(); U.tab = 'agenda'; U.woche = monday(today()); render();
+    toast(r.fehler ? r.fehler : 'Abgleich eingeschaltet. Die Daten vom anderen Gerät sind da.');
+  },
+  abgljetzt: async () => { const r = await ABGL.jetzt(); if(r.fehler) toast(r.fehler); else if(!r.geholt) toast(r.gesendet ? 'Abgeglichen: Änderungen gesendet' : 'Alles ist auf dem neusten Stand'); if(ruhig()) render(); },
+  abglzeigen: () => codeBlatt(ABGL.status().code, 'Mit diesem Code gleichst du ein weiteres Gerät ab: dort Einstellungen › Abgleich › „Code vom anderen Gerät eingeben“.'),
+  abglkopie: async el => {
+    try{ await navigator.clipboard.writeText(el.dataset.code); toast('Code kopiert'); }
+    catch(e){ const c = $('#abglCode'); if(c) getSelection().selectAllChildren(c); toast('Bitte den markierten Code kopieren.'); }
+  },
+  abglaus: async () => {
+    if(!await frage('Abgleich auf diesem Gerät ausschalten? Die Daten bleiben hier, aber Änderungen gehen nicht mehr an die anderen Geräte. Zum Wiedereinschalten brauchst du den Code (er steht auf dem anderen Gerät unter „Code anzeigen“).', 'Ausschalten', true)) return;
+    ABGL.ausschalten(); $('#sbody').innerHTML = einstForm(); render(); toast('Abgleich ausgeschaltet');
+  },
+  abglvorher: () => { const v = vorAbgleich(); if(v && v.daten) download(`physio-agenda-vor-abgleich-${v.am}.json`, JSON.stringify(v.daten), 'application/json'); },
   // Kundinnen
   knew: () => kundinSheet(null),
   kedit: el => kundinSheet(el.dataset.id),
@@ -835,7 +942,7 @@ $('#fRestore').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if(!f) return;
   try{
     const s = ladeDaten(await f.text()); if(!s) return toast('Das ist keine Sicherung dieser App.');
-    if(!await frage(`Sicherung laden? Sie enthält ${s.termine.length} Termine und ${s.kundinnen.length} Kundinnen und ersetzt alle aktuellen Daten.`, 'Laden', true)) return;
+    if(!await frage(`Sicherung laden? Sie enthält ${s.termine.length} Termine und ${s.kundinnen.length} Kundinnen und ersetzt alle aktuellen Daten${abglAn() ? ', auch auf deinen anderen Geräten' : ''}.`, 'Laden', true)) return;
     S = s; save(); closeSheet(); render(); toast('Sicherung geladen');
   }catch(err){ toast('Die Sicherung konnte nicht gelesen werden.'); }
 });
@@ -883,7 +990,7 @@ if(Nativ.aktiv){
     let f = null; try{ f = raw && ladeDaten(raw); }catch(e){}
     if(f && (f.geaendert || '') > (S.geaendert || '')){ S = f; try{ localStorage.setItem(KEY, raw); }catch(e){} render(); }
     else if(S.termine.length || S.tx.length || S.kundinnen.length) Nativ.speichern(JSON.stringify(S));
-  });
+  }).finally(abglStarten);
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') Nativ.jetzt(); });
 }
 /* Web-App: offline verfügbar machen. Eine neue Version gilt nach einem Neuladen. Gleich nach dem Start oder beim
@@ -893,4 +1000,5 @@ if(!Nativ.aktiv){
   const neuLaden = () => { if(neueVersion && $('#sheet').classList.contains('hidden') && !document.querySelector('.frage')) location.reload(); };
   Web.start(() => { neueVersion = true; if(performance.now() < 10000) neuLaden(); });
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') neuLaden(); });
+  abglStarten();
 }

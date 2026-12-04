@@ -7,7 +7,7 @@
 const VERSION = '__VERSION__';
 const LOKAL = VERSION.startsWith('__');
 const CACHE = 'physio-agenda-' + VERSION;
-const DATEIEN = ['./', 'app.js', 'bank.js', 'native.js', 'web.js', 'capacitor.js', 'manifest.webmanifest', 'icon.png', 'icon-192.png', 'icon-512.png'];
+const DATEIEN = ['./', 'app.js', 'bank.js', 'native.js', 'web.js', 'abgleich.js', 'abgleich-konfig.js', 'capacitor.js', 'manifest.webmanifest', 'icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)

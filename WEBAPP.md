@@ -1,6 +1,6 @@
 # Physio-Agenda als Web-App
 
-Die App läuft in Safari und liegt als Symbol auf dem Home-Bildschirm des iPhones. Es braucht keinen App Store und kein Apple-Konto, und es kostet nichts. Die Webseite liefert nur das Programm. Alle Daten bleiben auf ihrem iPhone, es gibt keinen Server und kein Konto. Claude braucht sie dafür nicht.
+Die App läuft in Safari und liegt als Symbol auf dem Home-Bildschirm des iPhones. Es braucht keinen App Store und kein Apple-Konto, und es kostet nichts. Die Webseite liefert nur das Programm. Die Daten liegen auf ihrem iPhone, es gibt kein Konto. Claude braucht sie dafür nicht. Mit dem Abgleich ([ABGLEICH.md](ABGLEICH.md)) gehen sie zusätzlich verschlüsselt zu Google Firebase, damit auch der Mac sie sieht.
 
 Adresse: **https://jovancvet1412.github.io/physio-agenda/**
 
@@ -19,7 +19,7 @@ Adresse: **https://jovancvet1412.github.io/physio-agenda/**
 
 ## Daten und Sicherung
 
-- Die Daten liegen nur in der App auf diesem iPhone. **Wird das Symbol gelöscht, sind sie weg.** Dasselbe kann passieren, wenn in den Einstellungen die Website-Daten von Safari gelöscht werden.
+- Die Daten liegen in der App auf diesem iPhone. **Wird das Symbol gelöscht, sind sie weg**, ausser der Abgleich ist eingeschaltet. Dasselbe kann passieren, wenn in den Einstellungen die Website-Daten von Safari gelöscht werden.
 - Darum regelmässig sichern: **Übersicht** › **Sicherung speichern** › **In Dateien sichern** › **iCloud Drive**. Ist die letzte Sicherung älter als 14 Tage, erinnert die App daran.
 - Zurückholen geht über **Sicherung laden**, z.B. auf einem neuen iPhone.
 - Kontoauszüge: Die CSV- oder Excel-Datei aus dem E-Banking aufs iPhone holen (per AirDrop, Mail oder iCloud Drive) und in der App unter **Konto › Auszug einlesen** wählen.
@@ -30,10 +30,10 @@ Werden Änderungen auf `main` hochgeladen, ist die neue Version nach ein bis zwe
 
 ## Auf dem Mac
 
-Die gleiche Adresse geht auch in Safari auf dem Mac. Ab macOS Sonoma lässt sie sich über **Ablage › Zum Dock hinzufügen** wie eine App ablegen. Der Mac hat aber **eigene Daten**: Mac und iPhone gleichen sich nicht ab. Übertragen geht nur über eine Sicherung: auf dem einen Gerät speichern (iCloud Drive), auf dem anderen laden.
+Die gleiche Adresse geht auch in Safari auf dem Mac. Ab macOS Sonoma lässt sie sich über **Ablage › Zum Dock hinzufügen** wie eine App ablegen. Der Mac hat **eigene Daten**. Damit Mac und iPhone dasselbe zeigen, den **Abgleich** einschalten: **Übersicht › Einstellungen › Abgleich mit anderen Geräten** (siehe [ABGLEICH.md](ABGLEICH.md)). Ohne Abgleich geht Übertragen nur über eine Sicherung: auf dem einen Gerät speichern (iCloud Drive), auf dem anderen laden.
 
 ## Grenzen
 
-- Es gibt keinen automatischen Abgleich zwischen Geräten, nur über eine Sicherung.
+- Der Abgleich zwischen Geräten braucht einmal ein Firebase-Projekt ([ABGLEICH.md](ABGLEICH.md)). Ohne geht es nur über eine Sicherung.
 - PDF-Auszüge liest die App noch nicht.
 - Später doch als echte App über TestFlight: siehe [IPHONE.md](IPHONE.md). Die Daten kommen dann über eine Sicherung mit.
