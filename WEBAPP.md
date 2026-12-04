@@ -46,12 +46,17 @@ Unten sind fünf Reiter: **Agenda**, **Offen**, **Konto**, **Übersicht** und **
 - **Auszug einlesen:**
   - Den Monatsauszug als PDF wählen, oder eine CSV- oder Excel-Datei aus dem E-Banking. Getestet mit dem PDF-Auszug der ZKB.
   - Die App prüft den Saldo und erkennt Buchungen, die sie schon hat.
-- **Zahlungen zuordnen:**
-  - Passen Name und Betrag, hakt die App die Behandlung selbst ab.
-  - Bei einem *Vorschlag* genügt ein Tipp auf „Bestätigen“.
-  - Bei *unklar* wählst du die Kundin oder markierst die Zahlung als privat.
-  - Mit **merken** gilt deine Wahl beim nächsten Auszug automatisch.
-- **Ausgaben:** geschäftlich mit Kategorie oder privat, ebenfalls mit „merken“. Barausgaben trägst du von Hand ein.
+- **Zahlungen zuordnen:** Es geht um die Gutschriften.
+  - Steht der ganze Name einer Kundin in der Buchung, ordnet die App die Zahlung selbst zu. Ist bei ihr keine Behandlung offen, zählt die Zahlung trotzdem als ihre Einnahme.
+  - Lohn, Rückerstattungen und Zinsen legt die App selbst als privat ab.
+  - Nur wo sie unsicher ist, fragt sie: **„Ist das eine Zahlung für eine Behandlung?“** Tippe eine Antwort an:
+    - *Ja, von …*: der Vorschlag der App.
+    - *Ja, neue Kundin*: speichert die Person mit Name und Telefon aus der Buchung als Kundin.
+    - *Ja, von einer anderen Kundin*: aus der Liste wählen.
+    - *Nein, privat*: zählt nicht als Einnahme.
+  - Mit **merken** gilt die Antwort beim nächsten Auszug automatisch. Weitere Zahlungen derselben Person ordnet die App sofort selbst zu.
+  - Falsch getippt? Unter „Erledigt“ mit ↺ zurücknehmen.
+- **Ausgaben** sind ausgeblendet und zählen nicht, weil über das Privatkonto vor allem Privates läuft. Für eine geschäftliche Ausgabe (z.B. Material): „Ausgaben anzeigen“, dann mit Kategorie markieren. Barausgaben trägst du von Hand ein.
 - Erscheint eine von Hand abgehakte Twint-Zahlung oder Überweisung später im Auszug, ersetzt die Buchung die Markierung. So zählt nichts doppelt.
 
 ### Übersicht

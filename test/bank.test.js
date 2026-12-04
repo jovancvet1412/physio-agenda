@@ -12,7 +12,7 @@ const im = B.detectImport(B.parseCSV(csv), 'auszug.csv');
 const rows = B.importRowsOf(im, 'Privatkonto');
 eq('LUKB erkannt', im.profile, 'lukb');
 eq('3 Buchungen', rows.length, 3);
-eq('Gutschrift', rows[0], {d:'2026-12-03', a:220, t:'Gutschrift TWINT von Anna Brunner', acc:'Privatkonto'});
+eq('Gutschrift, Telefonnummer behalten', rows[0], {d:'2026-12-03', a:220, t:'Gutschrift TWINT von Anna Brunner', acc:'Privatkonto', tel:'+41791112233'});
 eq('Belastung negativ', rows[1].a, -89.5);
 eq('Saldo-Kontrolle', B.saldoCheck(im).bad, 0);
 
@@ -55,7 +55,7 @@ eq('Betrag passt zu zwei Kundinnen → unklar', [m.stufe, m.optionen.sort()], ['
 m = z('Gutschrift Petra Huber', 120);
 eq('Petra: Name eindeutig, ältester Posten', [m.stufe, m.kid, m.alloc.map(x => x.o.p.id)], ['sicher', 'p', ['p6']]);
 m = z('Gutschrift Petra Huber', 200);
-eq('Petra Teilzahlung', [m.stufe, m.alloc.map(x => [x.o.p.id, x.a])], ['vorschlag', [['p6',120],['p7',80]]]);
+eq('Petra Teilzahlung: ganzer Name, also sicher', [m.stufe, m.alloc.map(x => [x.o.p.id, x.a])], ['sicher', [['p6',120],['p7',80]]]);
 m = z('Gutschrift P. Huber', 90);
 eq('Nur Nachname, zwei Hubers → Betrag entscheidet', [m.stufe, m.kid], ['vorschlag', 'h']);
 m = z('Gutschrift TWINT von Ueli Graf', 110);
@@ -96,10 +96,36 @@ eq('ZKB: TWINT-Belastung ohne Nachname', zkb('Belastung TWINT: , MAX TEST +41790
 eq('ZKB: Überweisung mit Auftragsnummer', zkb('Gutschrift, Auftrags-Nr. Z261234567890 Muster-Test, Anna Dorfstrasse 1 8000 Zürich CH'), {t: 'Gutschrift Muster-Test, Anna Dorfstrasse 1 8000 Zürich CH', ref: 'Z261234567890'});
 eq('ZKB: Lastschrift', zkb('Belastung (1) Lastschrift mit Widerspruch, Auftrags-Nr. Z269876543210 Beispiel Kartenfirma AG'), {t: 'Lastschrift Beispiel Kartenfirma AG', ref: 'Z269876543210'});
 eq('ZKB: Dauerauftrag', zkb('Belastung (4) Dauerauftrag, Auftrags-Nr. Z261111111111'), {t: 'Belastung Dauerauftrag', ref: 'Z261111111111'});
-eq('ZKB: Zahler-Schlüssel TWINT', B.zahlerKey('TWINT Gutschrift BEISPIEL, LEA'), 'beispiel');
-eq('ZKB: Zahler-Schlüssel Überweisung', B.zahlerKey('Gutschrift Muster-Test, Anna Dorfstrasse 1 8000 Zürich CH'), 'muster-test');
+eq('ZKB: Zahler-Schlüssel TWINT mit Vorname', B.zahlerKey('TWINT Gutschrift BEISPIEL, LEA'), 'beispiel lea');
+eq('ZKB: Zahler-Schlüssel Überweisung ohne Adresse', B.zahlerKey('Gutschrift Muster-Test, Anna Dorfstrasse 1 8000 Zürich CH'), 'muster-test anna');
 eq('ZKB: Name „NACHNAME, VORNAME“ passt zur Kundin', B.nameScore({name: 'Lea Beispiel'}, 'TWINT Gutschrift BEISPIEL, LEA', 'beispiel'), 3);
 eq('ZKB: Ausgaben-Schlüssel ohne Karte', B.payeeKey('Einkauf Bäckerei Muster 0000 Musterdorf'), 'bäckerei muster musterdorf');
+
+// --- Wer hat bezahlt? (erfundene Namen) ---
+eq('Name aus „NACHNAME, VORNAME“', B.absender('TWINT Gutschrift BEISPIEL, LEA'), {name: 'Lea Beispiel', key: 'beispiel lea', rest: ''});
+eq('Zwei Vornamen', B.absender('TWINT Gutschrift MUSTER, ANNA MARIA').name, 'Anna Maria Muster');
+eq('Doppelname', B.absender('TWINT Gutschrift MEIER HUBER, ERIKA').name, 'Erika Meier Huber');
+eq('Überweisung: Adresse abgetrennt', B.absender('Gutschrift Muster-Test, Anna Dorfstrasse 1 8000 Zürich CH'), {name: 'Anna Muster-Test', key: 'muster-test anna', rest: 'Dorfstrasse 1 8000 Zürich CH'});
+eq('Überweisung ohne Komma', B.absender('Gutschrift Lea Sara Beispiel Bergstrasse 53 8810 Musterdorf CH').name, 'Lea Sara Beispiel');
+eq('„VON“ gross gehört zum Namen', B.absender('TWINT Gutschrift VON TESTHAUSEN ALT-M').name, 'Von Testhausen Alt-M');
+eq('„von“ klein ist der Vorsatz', B.absender('Gutschrift TWINT von Ueli Graf').name, 'Ueli Graf');
+eq('Name im zweiten Textteil', B.absender('Gutschrift · Claudia Meier').name, 'Claudia Meier');
+eq('Gleicher Nachname, verschiedene Schlüssel', B.zahlerKey('TWINT Gutschrift MUSTER, LEA') === B.zahlerKey('TWINT Gutschrift MUSTER, ANNA'), false);
+eq('Gemerkt mit Vorname', B.nameScore({name: 'Lea Beispiel', zahler: ['beispiel lea']}, 'TWINT Gutschrift BEISPIEL, LEA', 'beispiel lea'), 4);
+eq('Früher gemerkter Nachname gilt weiter', B.nameScore({name: 'Lea Muster', zahler: ['beispiel']}, 'TWINT Gutschrift BEISPIEL, LEA', 'beispiel lea'), 4);
+eq('Lohn, Rückerstattung, Zins: keine Behandlung', ['Salär Kanton Beispiel Platz 1 8000 Zürich CH', 'Rückerstattung Online-Einkauf Shop GmbH', 'Gutschrift Lohn November Schule Muster', 'Zinsgutschrift'].map(B.keinePhysio), [true, true, true, true]);
+eq('Zahlungen von Personen sind keine Ausnahme', ['TWINT Gutschrift LOHNER, ANNA', 'TWINT Gutschrift BEISPIEL, LEA', 'Gutschrift Marco Rossi'].map(B.keinePhysio), [false, false, false]);
+
+// --- Ganzer Name: sicher, auch ohne offene Behandlung ---
+const S3 = {kundinnen: [{id:'b', name:'Lea Beispiel'}, {id:'m', name:'Tina Muster'}, {id:'n', name:'Nora Muster'}], termine: [{id:'v1', d:'2026-11-20', posten:[{id:'r1', kid:'m', a:90}]}]};
+m = B.zuordnen({d:'2026-12-01', a:90, t:'TWINT Gutschrift BEISPIEL, LEA'}, S3);
+eq('Ganzer Name, nichts offen → sicher, ohne Posten', [m.stufe, m.kid, m.alloc.length], ['sicher', 'b', 0]);
+m = B.zuordnen({d:'2026-12-01', a:90, t:'TWINT Gutschrift MUSTER, PETRA'}, S3);
+eq('Nur Nachname, zwei Kundinnen → Betrag entscheidet, Vorschlag', [m.stufe, m.kid], ['vorschlag', 'm']);
+m = B.zuordnen({d:'2026-12-01', a:90, t:'TWINT Gutschrift FREMD, OTTO'}, S3);
+eq('Fremder Name, nur der Betrag passt', [m.stufe, m.kid, m.nurBetrag], ['vorschlag', 'm', true]);
+m = B.zuordnen({d:'2026-12-01', a:35, t:'TWINT Gutschrift FREMD, OTTO'}, S3);
+eq('Fremder Name, Betrag passt nicht → unklar', [m.stufe, m.kid], ['unklar', null]);
 
 console.log(bad ? `${bad} Fehler, ${ok} ok` : `Alle ${ok} Tests ok`);
 process.exit(bad ? 1 : 0);

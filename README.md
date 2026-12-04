@@ -21,10 +21,10 @@ Aufs iPhone: als kostenlose **Web-App** über Safari, siehe **[WEBAPP.md](WEBAPP
 - **Wiederholen:** Jeder Termin hat eine Dauer und lässt sich wiederholen: jede Woche, alle 2, 3 oder 4 Wochen oder jeden Monat, mit der Anzahl Termine. Eine Serie lässt sich ab einem beliebigen Termin für alle folgenden ändern oder löschen. „In 1 Woche wieder“ kopiert einen einzelnen Termin.
 - **Offen**: Wer schuldet wie viel und seit wann. Von Hand abhaken als bar, Twint oder Überweisung (pro Behandlung oder alles einer Kundin), Erinnerung per WhatsApp oder SMS mit fertigem Text, Guthaben verrechnen. Kommt eine von Hand abgehakte Twint-Zahlung oder Überweisung später im Kontoauszug, ersetzt die Buchung die Markierung: Nichts zählt doppelt.
 - **Konto**: Auszug als PDF (z.B. ZKB-Monatsauszug), CSV oder Excel einlesen, mit Saldo-Kontrolle und Duplikat-Erkennung. Gutschriften werden den offenen Behandlungen zugeordnet:
-  - *sicher* (Name und Betrag passen): wird automatisch abgehakt.
-  - *Vorschlag* (z.B. nur der Betrag passt oder Teilzahlung): ein Tipp auf „Bestätigen“.
-  - *unklar*: Kundin wählen oder als privat markieren. Mit „merken“ gilt das beim nächsten Auszug automatisch (z.B. der Partner zahlt für seine Frau, der Lohn ist privat).
-  - Ausgaben: geschäftlich mit Kategorie oder privat, ebenfalls mit „merken“. Dazu Barausgaben von Hand.
+  - *sicher* (ganzer Name oder gemerkte Zahlerin): ordnet die App selbst zu. Ist keine Behandlung offen, steht sie nicht in der Agenda: Die Zahlung zählt dann als Einnahme dieser Kundin.
+  - Lohn, Rückerstattungen und Zinsen erkennt die App selbst als privat.
+  - Nur wo die App unsicher ist, fragt sie: „Ist das eine Zahlung für eine Behandlung?“ Antworten: *Ja, von …* (Vorschlag), *Ja, neue Kundin* (Name und Telefon aus der Buchung), *Ja, von einer anderen Kundin*, *Nein, privat*. Mit „merken“ gilt die Antwort beim nächsten Auszug automatisch.
+  - Ausgaben sind ausgeblendet und zählen nicht. Wer eine geschäftliche Ausgabe erfassen will, blendet sie ein (Kategorie, „merken“). Dazu Barausgaben von Hand.
 - **Übersicht**: Einnahmen (Konto und bar), Ausgaben nach Kategorie, Ergebnis pro Monat und Jahr, Rücklage für Steuern und AHV mit eigenem Prozentsatz, Jahresliste als CSV für die Steuererklärung.
 - **Kundinnen** mit Telefon, Stall, üblichem Preis, Pferden und gemerkten Zahlern.
 - **Sicherung** als Datei speichern und wieder laden. Auf iPhone und iPad über das Teilen-Menü („In Dateien sichern“).

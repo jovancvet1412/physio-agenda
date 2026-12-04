@@ -125,6 +125,8 @@ function importRowsOf(im, acc){
     const extra = im.extra.map(i => String(r[i]||'').replace(/\s+/g,' ').trim()).filter(x => x && !c.t.includes(x));
     const o = {d, a: r2(a), t: [c.t, ...new Set(extra)].filter(Boolean).join(' · '), acc};
     if(c.ref) o.ref = c.ref;
+    // Telefonnummer der Zahlerin (TWINT), falls sie als neue Kundin gespeichert wird
+    const tel = a > 0 && String(r[im.t]||'').match(/\+\d{9,13}(?!\d)/); if(tel) o.tel = tel[0];
     return o;
   }).filter(Boolean);
 }
@@ -227,12 +229,35 @@ function trenneDoppelte(parsed, bestehend){
 /* ---------------- Zuordnung: Zahlung → offene Behandlungen ---------------- */
 const UML = {'ä':'ae','ö':'oe','ü':'ue','ß':'ss'};
 function norm(s){ return String(s||'').toLowerCase().replace(/[äöüß]/g, c => UML[c]).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim(); }
-// Schlüssel der Zahlerin: der erste Textteil, der nach einem Namen aussieht
-function zahlerKey(text){
-  const clean = k => k.replace(/^((twint|gutschrift|überweisung|ueberweisung|e-banking|von|from|auftraggeber|absender|zahlung)\s+)+/, '').trim();
-  for(const p of String(text||'').split(/\s·\s/)){ const k = clean(payeeKey(p)); if(k.replace(/[^a-zäöüéèà]/g,'').length >= 3) return k; }
-  return clean(payeeKey(text));
+/* Wer hat bezahlt? Aus „TWINT Gutschrift BEISPIEL, LEA“ wird {name: 'Lea Beispiel', key: 'beispiel lea'},
+   aus „Gutschrift Anna Muster Dorfstrasse 1 8000 Zürich“ wird {name: 'Anna Muster', key: 'anna muster', rest: 'Dorfstrasse 1 8000 Zürich'}.
+   name ist zum Anzeigen, key zum Merken (Reihenfolge wie im Buchungstext). */
+const ZAHLER_VORSATZ = /^((twint|gutschrift|überweisung|ueberweisung|e-banking(-auftrag)?|vergütung|verguetung|auftraggeber(in)?|absender(in)?|zahlung)[\s:,]+)+/i;
+const gross = w => w.length > 1 && w === w.toUpperCase() && w !== w.toLowerCase() ? w.toLowerCase().replace(/(^|[-'’])(\S)/g, (m, a, b) => a + b.toUpperCase()) : w;
+function absenderTeil(p){
+  const s0 = String(p).split(/\s\/\s|\bbezahlt für\b/i)[0].replace(/\s*…\s*$/, '').replace(/'?\+\d{6,}/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  // „von“ klein ist der Vorsatz („Gutschrift TWINT von Anna Muster“), „VON“ gross gehört zum Namen
+  const w = s0.replace(ZAHLER_VORSATZ, '').replace(/^(von|from)\s+/, '').replace(ZAHLER_VORSATZ, '').split(' ').filter(Boolean);
+  // Adresse abtrennen: vor der Hausnummer steht der Strassenname
+  const z = w.findIndex(x => /\d/.test(x)), n = Math.min(z < 0 ? w.length : Math.max(1, z - 1), 5);
+  const s = w.slice(0, n).join(' '), komma = s.match(/^([^,]+),\s*(.*)$/);
+  const nach = komma ? komma[1].trim() : s, vor = komma ? komma[2].replace(/,/g, ' ').trim() : '';
+  const key = `${nach} ${vor}`.toLowerCase().replace(/[^a-zäöüéèàâêîôûçß\- ]+/g, ' ').replace(/(^|\s)-+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 4).join(' ');
+  return {name: (vor ? `${vor} ${nach}` : nach).replace(/,/g, ' ').split(/\s+/).filter(Boolean).map(gross).join(' '), key, rest: w.slice(n).join(' ')};
 }
+function absender(text){
+  const teile = String(text||'').split(/\s·\s/);
+  for(let i = 0; i < teile.length; i++){
+    const a = absenderTeil(teile[i]);
+    if(a.key.replace(/[^a-zäöüéèà]/g, '').length >= 3) return {name: a.name, key: a.key, rest: [a.rest, ...teile.filter((x, j) => j !== i && j > 0)].filter(Boolean).join(' · ')};
+  }
+  return {name: '', key: payeeKey(text), rest: ''};
+}
+// Schlüssel der Zahlerin, für gemerkte Zahlerinnen und Regeln
+const zahlerKey = text => absender(text).key;
+// Gutschriften, die sicher nicht von einer Behandlung kommen: Lohn, Rückerstattungen, Zinsen, Bareinzahlungen
+const KEINE_PHYSIO = /^(rückerstattung|rueckerstattung|rückvergütung|rueckverguetung|rückzahlung|rueckzahlung|gutschrift rückerstattung|zins|zinsgutschrift|bareinzahlung|einzahlung)\b|\b(salär|salaer|lohn|lohnzahlung|gehalt|dividende|zinsen)\b/i;
+const keinePhysio = text => KEINE_PHYSIO.test(String(text||'').split(/\s·\s/)[0]);
 // Wie gut passt der Buchungstext zu einer Kundin? 4 = gemerkte Zahlerin, 3 = ganzer Name, 2 = Nachname, 1 = nur Vorname
 function nameScore(k, text, key){
   const t = ' ' + norm(text) + ' ';
@@ -300,20 +325,23 @@ function zuordnen(tx, S){
     const kid = top.k.id, list = byK(kid), kombi = kombiKonto(list, tx.a);
     const wer = top.s === 4 ? 'Gemerkte Zahlerin' : 'Name';
     if(kombi) return {stufe:'sicher', kid, alloc: kombi.map(o => ({o, a: o.offen})), grund: `${wer} und Betrag passen${kombi.every(o => o.erw) ? ' (war schon von Hand abgehakt)' : ''}`};
+    // Ganzer Name oder gemerkte Zahlerin: die Zahlung ist von ihr, auch wenn der Betrag nicht genau passt
+    const stufe = top.s >= 3 ? 'sicher' : 'vorschlag';
     if(list.length){
       const offen = r2(list.reduce((a, o) => a + o.offen, 0));
-      return {stufe:'vorschlag', kid, alloc: verteile(list, tx.a),
+      return {stufe, kid, alloc: verteile(list, tx.a),
         grund: tx.a < offen ? `${wer} passt, Teilzahlung (offen sind ${offen.toFixed(2)})` : `${wer} passt, ${r2(tx.a - offen).toFixed(2)} mehr als offen (wird Guthaben)`};
     }
-    return {stufe:'vorschlag', kid, alloc: [], grund: `${wer} passt, aber bei ihr ist nichts offen (Vorauszahlung, wird Guthaben)`};
+    // Nichts offen: Die Behandlung steht nicht in der Agenda. Die App zählt die Zahlung als Einnahme dieser Kundin.
+    return {stufe, kid, alloc: [], grund: `${wer} passt, keine offene Behandlung in der Agenda`};
   }
   const namen = scored.map(x => x.k.id);
   const passend = (S.kundinnen||[]).map(k => ({kid: k.id, kombi: kombiKonto(byK(k.id), tx.a)})).filter(x => x.kombi);
   const mitName = passend.filter(x => namen.includes(x.kid));
   const pick = (x, grund) => ({stufe:'vorschlag', kid: x.kid, alloc: x.kombi.map(o => ({o, a: o.offen})), grund});
   if(mitName.length === 1) return pick(mitName[0], 'Vorname und Betrag passen');
-  if(!mitName.length && passend.length === 1) return pick(passend[0], 'Nur der Betrag passt, der Name nicht');
+  if(!mitName.length && passend.length === 1) return Object.assign(pick(passend[0], 'Nur der Betrag passt, der Name nicht'), {nurBetrag: true});
   return {stufe:'unklar', kid: null, alloc: [], optionen: (mitName.length ? mitName : passend).map(x => x.kid), grund: passend.length > 1 ? 'Der Betrag passt zu mehreren Kundinnen' : 'Keine Kundin erkannt'};
 }
 
-if(typeof module !== 'undefined') module.exports = {parseCSV, parseDate, parseNum, detectImport, importRowsOf, saldoCheck, cleanBankText, payeeKey, zahlerKey, trenneDoppelte, norm, nameScore, offenePosten, findeKombi, kombiKonto, verteile, zuordnen, bezahltVon, r2, ZAHLART, vonHand, erwartet};
+if(typeof module !== 'undefined') module.exports = {parseCSV, parseDate, parseNum, detectImport, importRowsOf, saldoCheck, cleanBankText, payeeKey, zahlerKey, absender, keinePhysio, trenneDoppelte, norm, nameScore, offenePosten, findeKombi, kombiKonto, verteile, zuordnen, bezahltVon, r2, ZAHLART, vonHand, erwartet};

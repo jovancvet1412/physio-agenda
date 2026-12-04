@@ -52,7 +52,7 @@ function save(){
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 const ANSICHT_KEY = 'physioAgenda.ansicht';   // Liste, Woche oder Monat: nur eine Vorliebe, nicht Teil der Daten
-const U = {tab:'agenda', woche: monday(today()), monat: today().slice(0,7), auf:{}, mehr:false, privat:false,
+const U = {tab:'agenda', woche: monday(today()), monat: today().slice(0,7), auf:{}, mehr:false, privat:false, ausgaben:false,
   ansicht: (() => { try{ return ['liste','woche','monat'].includes(localStorage.getItem(ANSICHT_KEY)) ? localStorage.getItem(ANSICHT_KEY) : 'woche'; }catch(e){ return 'woche'; } })(),
   tag: today(), kmon: today().slice(0,7)};
 let D = null;   // Entwurf im Bearbeiten-Blatt
@@ -136,7 +136,7 @@ function updateDatalists(){
 /* =================== Ansichten =================== */
 function render(){
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === U.tab));
-  const kb = $('#tabs [data-tab=konto]'), n = S.tx.filter(t => t.st === 'neu').length;
+  const kb = $('#tabs [data-tab=konto]'), n = S.tx.filter(t => t.st === 'neu' && t.a > 0).length;
   let bd = kb.querySelector('.badge'); if(!bd){ bd = document.createElement('span'); bd.className = 'badge'; kb.appendChild(bd); }
   bd.textContent = n; bd.style.display = n ? '' : 'none';
   const V = VIEWS[U.tab];
@@ -293,22 +293,29 @@ function viewOffen(){
 /* ---------- Konto ---------- */
 function importInfo(){
   const L = S.letzterImport; if(!L) return '';
-  let s = `<div class="small mut" style="margin-top:8px">Zuletzt am ${dmy(L.am)}: ${L.neu} neue Buchungen${L.doppelt ? `, ${L.doppelt} schon vorhanden` : ''}, ${L.auto} automatisch erledigt.</div>`;
+  const was = L.ein != null ? `${L.ein} Zahlungen, davon ${L.ein - L.offen} selbst zugeordnet` : `${L.neu} neue Buchungen, ${L.auto} automatisch erledigt`;
+  let s = `<div class="small mut" style="margin-top:8px">Zuletzt am ${dmy(L.am)}: ${was}${L.doppelt ? ` (${L.doppelt} Buchungen waren schon da)` : ''}.</div>`;
   if(L.saldo) s += L.saldo.bad
     ? `<div class="small warn" style="margin-top:4px">⚠ Saldo-Kontrolle: ${L.saldo.bad} von ${L.saldo.n} Buchungen passen nicht zum Kontostand. Fehlen Zeilen in der Datei?</div>`
     : `<div class="small pos" style="margin-top:4px">✓ Saldo-Kontrolle: Alle Buchungen passen. Kontostand am ${dm(L.saldo.d)}: ${chf(L.saldo.v)}</div>`;
   return s;
 }
 function postenListe(alloc){ return alloc.map(x => `${esc(postenName(x.o.p))} ${dm(x.o.d)} (${fmtA(x.a)})`).join(', '); }
-function kundinOptionen(leerText){ return `<option value="">${leerText}</option>` + S.kundinnen.slice().sort(sortName).map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join(''); }
+/* Eine Gutschrift, bei der die App nicht sicher ist: eine Frage, darunter die Antworten als grosse Knöpfe */
 function txEinCard(t){
-  const m = zuordnen(t, S), key = zahlerKey(t.t);
-  let sugg;
-  if(m.kid) sugg = `<div class="sugg">→ <b>${esc(kundinName(S, m.kid))}</b>${m.alloc.length ? ': ' + postenListe(m.alloc) : ''}<div class="small mut">${esc(m.grund)}</div></div>`;
-  else sugg = `<div class="sugg unklar">${esc(m.grund)}${m.optionen.length ? ' (' + m.optionen.map(id => esc(kundinName(S, id))).join(', ') + ')' : ''}. Wähle die Kundin oder markiere die Zahlung als privat.</div>`;
-  return `<div class="card tx"><div class="top"><span>${dmy(t.d)}</span><b class="num pos">+${fmtA(t.a)}</b></div><div class="txt">${esc(t.t)}</div>${sugg}
-    <div class="btns">${m.kid ? `<button class="btn small primary" data-act="txok" data-id="${t.id}">Bestätigen</button>` : ''}<select class="btn small" data-chg="txkundin" data-id="${t.id}">${kundinOptionen(m.kid ? 'Andere Kundin …' : 'Kundin wählen …')}</select><button class="btn small" data-act="txpriv" data-id="${t.id}">Privat</button><button class="btn small" data-act="txges" data-id="${t.id}">Geschäftlich ohne Termin</button></div>
-    ${key ? `<label class="chk"><input type="checkbox" id="merk-${t.id}" checked> „${esc(key)}“ merken</label>` : ''}</div>`;
+  const m = zuordnen(t, S), ab = absender(t.t), name = ab.name || t.t, art = /twint/i.test(t.t) ? 'TWINT' : 'Überweisung';
+  const knopf = (act, titel, info, art2 = '') => `<button class="wahl ${art2}" data-act="${act}" data-id="${t.id}"><b>${titel}</b>${info ? `<span>${info}</span>` : ''}</button>`;
+  let h = '';
+  // Vorschlag der App hervorheben, ausser nur der Betrag passt
+  if(m.kid) h += knopf('txok', `Ja, von ${esc(kundinName(S, m.kid))}`, [esc(m.grund), m.alloc.length ? 'für ' + postenListe(m.alloc) : ''].filter(Boolean).join(' · '), m.nurBetrag ? '' : 'haupt');
+  if(ab.name && (!m.kid || m.nurBetrag)) h += knopf('txneu', `Ja, neue Kundin: ${esc(ab.name)}`, 'wird bei den Kundinnen gespeichert');
+  if(S.kundinnen.length) h += `<label class="wahl"><b>${m.kid || ab.name ? 'Ja, von einer anderen Kundin' : 'Ja, von einer Kundin'} …</b><span>aus der Liste wählen</span>
+    <select data-chg="txkundin" data-id="${t.id}" aria-label="Kundin wählen"><option value="">Kundin wählen …</option><option value="+">＋ Neue Kundin …</option><optgroup label="Kundinnen">${S.kundinnen.slice().sort(sortName).map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</optgroup></select></label>`;
+  else if(!ab.name) h += knopf('txneuform', 'Ja, neue Kundin …', 'Namen eingeben');
+  h += knopf('txpriv', 'Nein, privat', 'zählt nicht als Einnahme', 'nein');
+  return `<div class="card tx ein"><div class="kopf"><div class="grow"><div class="wer">${esc(name)}</div><div class="small mut">${art} · ${dmy(t.d)}${ab.rest ? ' · ' + esc(ab.rest) : ''}</div></div><b class="num pos betrag">+${fmtA(t.a)}</b></div>
+    <div class="q">Ist das eine Zahlung für eine Behandlung?</div><div class="wahlen">${h}</div>
+    ${ab.key ? `<label class="chk"><input type="checkbox" id="merk-${t.id}" checked> Antwort für „${esc(name)}“ merken, nächstes Mal geht es automatisch</label>` : ''}</div>`;
 }
 function txAusCard(t){
   const key = payeeKey(t.t);
@@ -319,7 +326,7 @@ function txAusCard(t){
 function txDoneRow(t, zu){
   let label;
   if(t.st === 'zu'){ const rest = r2(t.a - (zu[t.id] || 0)); label = `→ ${esc(kundinName(S, t.kid))}${rest > 0.004 ? ` · Guthaben ${fmtA(rest)}` : ''}`; }
-  else if(t.st === 'ges') label = t.a > 0 ? 'Geschäftlich, ohne Termin' : `Geschäftlich · ${esc(t.kat || 'Diverses')}`;
+  else if(t.st === 'ges') label = t.a > 0 ? (t.kid ? `→ ${esc(kundinName(S, t.kid))}` : 'Geschäftlich, ohne Termin') : `Geschäftlich · ${esc(t.kat || 'Diverses')}`;
   else label = 'Privat';
   return `<div class="row"><div class="grow"><div class="small mut">${dmy(t.d)} · ${label}${t.acc === 'Bar' ? ' · bar' : ''}</div><div>${esc(t.t)}</div></div><b class="num ${t.a > 0 ? 'pos' : ''}">${t.a > 0 ? '+' : '−'}${fmtA(t.a)}</b><button class="btn small" data-act="txundo" data-id="${t.id}" aria-label="Rückgängig">↺</button></div>`;
 }
@@ -328,22 +335,24 @@ function viewKonto(){
   const aus = S.tx.filter(t => t.st === 'neu' && t.a < 0).sort((a, b) => a.d.localeCompare(b.d));
   let h = `<div class="card"><b>Kontoauszug einlesen</b><div class="small mut">Monatsauszug als PDF, oder CSV- bzw. Excel-Datei aus dem E-Banking. Doppelte Buchungen erkennt die App selbst.</div>${importInfo()}
     <div class="btns"><button class="btn primary" data-act="import">Datei wählen</button><button class="btn" data-act="barausgabe">+ Barausgabe</button>${ein.length ? `<button class="btn" data-act="nochmal">Erneut zuordnen</button>` : ''}${S.demo ? `<button class="btn" data-act="demoimport">Beispiel-Auszug</button>` : ''}</div></div>`;
-  if(ein.length) h += `<h2>Zahlungen prüfen (${ein.length})</h2>` + ein.map(txEinCard).join('');
-  if(aus.length) h += `<h2>Ausgaben prüfen (${aus.length})</h2><p class="small mut" style="margin:-4px 4px 8px">Weil alles über das Privatkonto läuft: Geschäftliches markieren, der Rest ist privat. Mit „merken“ macht die App das nächstes Mal selbst.</p>` + aus.map(txAusCard).join('') + `<div class="btns" style="margin:0 0 10px"><button class="btn" data-act="restprivat">Alle übrigen Ausgaben privat</button></div>`;
-  if(!ein.length && !aus.length && S.tx.length) h += `<div class="card empty">Alles zugeordnet ✓</div>`;
+  if(ein.length) h += `<h2>Zahlungen prüfen (${ein.length})</h2><p class="small mut" style="margin:-4px 4px 10px">Bei diesen Gutschriften weiss die App nicht sicher, ob sie für eine Behandlung sind. Tippe bei jeder die passende Antwort an. Alle anderen Zahlungen hat sie selbst zugeordnet.</p>` + ein.map(txEinCard).join('');
+  else if(S.tx.length) h += `<div class="card empty">Alle Zahlungen sind zugeordnet ✓</div>`;
   const zu = zugeteilt();
   const done = S.tx.filter(t => t.st !== 'neu' && (U.privat || t.st !== 'priv')).sort((a, b) => b.d.localeCompare(a.d));
   if(S.tx.some(t => t.st !== 'neu')){
     h += `<h2>Erledigt</h2>` + (done.length ? `<div class="card list">${done.slice(0, U.mehr ? 1000 : 25).map(t => txDoneRow(t, zu)).join('')}</div>` : '');
     h += `<div class="btns" style="margin-top:0">${done.length > 25 && !U.mehr ? `<button class="btn small" data-act="mehr">Alle anzeigen</button>` : ''}<button class="btn small" data-act="privzeigen">${U.privat ? 'Private ausblenden' : 'Private anzeigen'}</button></div>`;
   }
+  // Ausgaben sind meist privat und darum ausgeblendet. Nur wer eine geschäftliche erfassen will, blendet sie ein.
+  if(aus.length && !U.ausgaben) h += `<p class="small mut" style="margin:18px 4px 0">${aus.length} Ausgaben sind ausgeblendet und zählen nicht. Nur nötig, falls eine geschäftlich war (z.B. Material).</p><div class="btns" style="margin-top:6px"><button class="btn small" data-act="ausgaben">Ausgaben anzeigen</button></div>`;
+  if(aus.length && U.ausgaben) h += `<h2>Ausgaben (${aus.length})</h2><p class="small mut" style="margin:-4px 4px 8px">Nur geschäftliche markieren, der Rest bleibt privat. Mit „merken“ macht die App das nächstes Mal selbst.</p>` + aus.map(txAusCard).join('') + `<div class="btns" style="margin:0 0 10px"><button class="btn" data-act="restprivat">Alle übrigen privat</button><button class="btn" data-act="ausgaben">Ausblenden</button></div>`;
   return h;
 }
 
 /* ---------- Übersicht ---------- */
 function einnahmenIn(pre){
   let konto = 0, bar = 0, ohne = 0;
-  S.tx.forEach(t => { if(t.a > 0 && t.d.startsWith(pre)){ if(t.st === 'zu') konto += t.a; else if(t.st === 'ges') ohne += t.a; } });
+  S.tx.forEach(t => { if(t.a > 0 && t.d.startsWith(pre)){ if(t.st === 'zu' || (t.st === 'ges' && t.kid)) konto += t.a; else if(t.st === 'ges') ohne += t.a; } });
   // Von Hand als Twint oder Überweisung abgehakt: zählt, bis die Buchung aus dem Kontoauszug sie ersetzt
   S.termine.forEach(tm => (tm.posten||[]).forEach(p => (p.zahl||[]).forEach(z => { if(z.d && z.d.startsWith(pre)){ if(z.b === 'bar') bar += z.a; else if(erwartet(z)) konto += z.a; } })));
   return {konto: r2(konto), bar: r2(bar), ohne: r2(ohne), total: r2(konto + bar + ohne)};
@@ -665,14 +674,31 @@ function zuweisen(t, kid, alloc){
   });
   t.st = 'zu'; t.kid = kid;
 }
+/* Gutschrift einer Kundin geben: offene Behandlungen abhaken (alloc wie bei zuordnen, sonst die passenden suchen).
+   Ist bei ihr nichts offen, steht die Behandlung nicht in der Agenda: dann zählt die Zahlung als Einnahme dieser Kundin. */
+function zuKundin(t, kid, alloc){
+  if(!alloc){ const list = offenePosten(S, true).filter(o => o.kid === kid), kombi = kombiKonto(list, t.a); alloc = kombi ? kombi.map(o => ({o, a: o.offen})) : verteile(list, t.a); }
+  if(alloc.length) zuweisen(t, kid, alloc); else { t.st = 'ges'; t.kid = kid; delete t.kat; }
+}
+function neueKundin(name, tel){
+  let k = S.kundinnen.find(x => eqName(x.name, name));
+  if(!k){ k = {id: rid(), name, tel: tel || '', ort: '', preis: '', notiz: '', zahler: []}; S.kundinnen.push(k); }
+  else if(tel && !k.tel) k.tel = tel;
+  return k;
+}
+// Nach einer Antwort: Was die App jetzt weiss (neue Kundin, gemerkte Zahlerin), gleich auf die übrigen Zahlungen anwenden
+function weiter(msg){
+  const n = autoZuordnen(S.tx.filter(x => x.st === 'neu' && x.a > 0)); save(); render();
+  toast(msg + (n ? ` · ${n} weitere selbst zugeordnet` : ''));
+}
 // Regeln anwenden und sichere Zuordnungen abhaken. Gibt die Zahl der erledigten Buchungen zurück.
 function autoZuordnen(list){
   let n = 0;
   list.slice().sort((a, b) => a.d.localeCompare(b.d)).forEach(t => {
     if(t.st !== 'neu') return;
     if(t.a < 0){ const r = regelFuer(S.regeln.ausgaben, payeeKey(t.t)); if(r){ t.st = r.st; if(r.kat) t.kat = r.kat; n++; } return; }
-    if(regelFuer(S.regeln.privatEin, zahlerKey(t.t))){ t.st = 'priv'; n++; return; }
-    const m = zuordnen(t, S); if(m.stufe === 'sicher'){ zuweisen(t, m.kid, m.alloc); n++; }
+    if(regelFuer(S.regeln.privatEin, zahlerKey(t.t)) || keinePhysio(t.t)){ t.st = 'priv'; n++; return; }
+    const m = zuordnen(t, S); if(m.stufe === 'sicher'){ zuKundin(t, m.kid, m.alloc); n++; }
   });
   return n;
 }
@@ -680,10 +706,10 @@ function importRows(parsed, sc, fname){
   if(!parsed.length) return toast('In der Datei wurden keine Buchungen gefunden.');
   const {neu, doppelt} = trenneDoppelte(parsed, S.tx);
   neu.forEach(t => { t.id = rid(); t.st = 'neu'; S.tx.push(t); });
-  const auto = autoZuordnen(neu);
-  S.letzterImport = {am: today(), datei: fname, n: parsed.length, neu: neu.length, doppelt: doppelt.length, auto, saldo: sc ? {n: sc.n, bad: sc.bad, d: sc.last.d, v: sc.last.v} : null};
+  const auto = autoZuordnen(neu), ein = neu.filter(t => t.a > 0), offen = ein.filter(t => t.st === 'neu').length;
+  S.letzterImport = {am: today(), datei: fname, n: parsed.length, neu: neu.length, doppelt: doppelt.length, auto, ein: ein.length, offen, saldo: sc ? {n: sc.n, bad: sc.bad, d: sc.last.d, v: sc.last.v} : null};
   save(); U.tab = 'konto'; render(); window.scrollTo(0, 0);
-  toast(`${neu.length} neue Buchungen, ${auto} automatisch erledigt`);
+  toast(!neu.length ? 'Diese Buchungen sind schon alle eingelesen.' : !ein.length ? 'Keine neuen Zahlungen im Auszug.' : `${ein.length} Zahlungen: ${ein.length - offen} selbst zugeordnet${offen ? `, ${offen} bitte prüfen` : ''}`);
 }
 function merkeZahler(t, kid){
   const box = $('#merk-' + t.id); if(!box || !box.checked) return;
@@ -695,7 +721,7 @@ function jahresCSV(y){
   S.tx.forEach(t => {
     if(!t.d.startsWith(y)) return;
     if(t.a > 0 && t.st === 'zu') rows.push([t.d, 'Einnahme Konto', kundinName(S, t.kid), t.t, '', t.a]);
-    else if(t.a > 0 && t.st === 'ges') rows.push([t.d, 'Einnahme ohne Termin', '', t.t, '', t.a]);
+    else if(t.a > 0 && t.st === 'ges') rows.push([t.d, t.kid ? 'Einnahme Konto' : 'Einnahme ohne Termin', t.kid ? kundinName(S, t.kid) : '', t.t, '', t.a]);
     else if(t.a < 0 && t.st === 'ges') rows.push([t.d, t.acc === 'Bar' ? 'Ausgabe bar' : 'Ausgabe', '', t.t, t.kat || 'Diverses', t.a]);
   });
   S.termine.forEach(tm => (tm.posten||[]).forEach(p => (p.zahl||[]).forEach(z => { if(vonHand(z) && z.d && z.d.startsWith(y)) rows.push([z.d, z.b === 'bar' ? 'Einnahme bar' : `Einnahme ${ZAHLART[z.b]}`, kundinName(S, p.kid), `${postenName(p)} (${dmy(tm.d)})`, '', z.a]); })));
@@ -793,9 +819,16 @@ const ACT = {
   // Konto
   import: () => $('#fImport').click(),
   nochmal: () => { const n = autoZuordnen(S.tx.filter(t => t.st === 'neu')); save(); render(); toast(n ? `${n} Buchungen zugeordnet` : 'Keine weiteren sicheren Zuordnungen gefunden'); },
-  txok: el => { const t = findTx(el), m = zuordnen(t, S); if(!m.kid) return; merkeZahler(t, m.kid); zuweisen(t, m.kid, m.alloc); save(); render(); toast(`Zugeordnet: ${kundinName(S, m.kid)}`); },
-  txpriv: el => { const t = findTx(el), box = $('#merk-' + t.id), key = zahlerKey(t.t); if(box && box.checked && key) S.regeln.privatEin[key] = 1; t.st = 'priv'; save(); render(); },
-  txges: el => { const t = findTx(el); t.st = 'ges'; save(); render(); },
+  txok: el => { const t = findTx(el), m = zuordnen(t, S); if(!m.kid) return; merkeZahler(t, m.kid); zuKundin(t, m.kid, m.alloc); weiter(`Zugeordnet: ${kundinName(S, m.kid)}`); },
+  txneu: el => { const t = findTx(el), name = absender(t.t).name; if(!name) return; const k = neueKundin(name, t.tel); merkeZahler(t, k.id); zuKundin(t, k.id); weiter(`${k.name} gespeichert und zugeordnet`); },
+  txneuform: el => { const t = findTx(el); openSheet('Neue Kundin', `<label class="f">Name<input id="nkName" value="${esc(absender(t.t).name)}" autocomplete="off"></label><label class="f">Telefon<input id="nkTel" type="tel" value="${esc(t.tel || '')}"></label>
+      <div class="btns"><button class="btn primary" data-act="txneusave" data-id="${t.id}">Speichern und zuordnen</button></div>`); },
+  txneusave: el => {
+    const t = findTx(el), name = $('#nkName').value.trim(); if(!name) return toast('Bitte einen Namen eingeben.');
+    const k = neueKundin(name, $('#nkTel').value.trim()); merkeZahler(t, k.id); zuKundin(t, k.id); closeSheet(); weiter(`${k.name} gespeichert und zugeordnet`);
+  },
+  txpriv: el => { const t = findTx(el), box = $('#merk-' + t.id), key = zahlerKey(t.t); if(box && box.checked && key) S.regeln.privatEin[key] = 1; t.st = 'priv'; weiter('Als privat markiert'); },
+  ausgaben: () => { U.ausgaben = !U.ausgaben; render(); },
   exges: el => { const t = findTx(el), kat = $('#kat-' + t.id).value, box = $('#merk-' + t.id), key = payeeKey(t.t); if(box && box.checked && key) S.regeln.ausgaben[key] = {st: 'ges', kat}; t.st = 'ges'; t.kat = kat; autoZuordnen(S.tx.filter(x => x.st === 'neu' && x.a < 0)); save(); render(); },
   expriv: el => { const t = findTx(el), box = $('#merk-' + t.id), key = payeeKey(t.t); if(box && box.checked && key) S.regeln.ausgaben[key] = {st: 'priv'}; t.st = 'priv'; autoZuordnen(S.tx.filter(x => x.st === 'neu' && x.a < 0)); save(); render(); },
   restprivat: async () => { const l = S.tx.filter(t => t.st === 'neu' && t.a < 0); if(!await frage(`${l.length} Ausgaben als privat markieren?`, 'Privat')) return; l.forEach(t => t.st = 'priv'); save(); render(); },
@@ -808,6 +841,7 @@ const ACT = {
       // Was die Buchung ersetzt hatte (von Hand abgehakte Twint-Zahlung oder Überweisung), gilt wieder
       weg.forEach(z => (z.ersetzt || []).forEach(e => { const g = p.zahl.find(x => x.b === e.b && x.d === e.d); if(g) g.a = r2(g.a + e.a); else p.zahl.push({b: e.b, a: e.a, d: e.d}); }));
     }));
+    if(t.st === 'priv' && t.a > 0){ const key = zahlerKey(t.t), r = Object.keys(S.regeln.privatEin).find(x => x === key || key.startsWith(x + ' ')); if(r) delete S.regeln.privatEin[r]; }
     t.st = 'neu'; delete t.kid; delete t.kat; save(); render(); toast('Wieder offen zum Prüfen');
   },
   mehr: () => { U.mehr = true; render(); },
@@ -929,10 +963,8 @@ const CHG = {
   },
   txkundin: el => {
     const t = findTx(el), kid = el.value; if(!kid) return;
-    const list = offenePosten(S, true).filter(o => o.kid === kid), kombi = kombiKonto(list, t.a);
-    merkeZahler(t, kid);
-    zuweisen(t, kid, kombi ? kombi.map(o => ({o, a: o.offen})) : verteile(list, t.a));
-    save(); render(); toast(`Zugeordnet: ${kundinName(S, kid)}`);
+    if(kid === '+'){ el.value = ''; return ACT.txneuform(el); }
+    merkeZahler(t, kid); zuKundin(t, kid); weiter(`Zugeordnet: ${kundinName(S, kid)}`);
   },
 };
 const INP = {

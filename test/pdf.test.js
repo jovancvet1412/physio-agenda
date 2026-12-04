@@ -118,14 +118,14 @@ const seiten = [
 
 const ERWARTET = [
   {d: '2026-11-02', a: -12.5, t: 'Einkauf Bäckerei Muster 0000 Musterdorf'},
-  {d: '2026-11-02', a: 120, t: 'TWINT Gutschrift BEISPIEL, LEA'},
+  {d: '2026-11-02', a: 120, t: 'TWINT Gutschrift BEISPIEL, LEA', tel: '+41790000001'},
   {d: '2026-11-03', a: 2450, t: 'Gutschrift Muster-Test, Anna Dorfstrasse 1 8000 Zürich CH', ref: 'Z261234567890'},
   {d: '2026-11-04', a: -89.9, t: 'Online-Einkauf Beispiel Shop 00000 Berlin DEU'},
   {d: '2026-11-05', a: -56.6, t: 'Online-Einkauf TESTFIRMA LTD 00000 London GBR, GBP 50.00 abgerechnet in CHF 1.12 (04.11.2026), Kommission CHF 0.60'},
   {d: '2026-11-05', a: -20, t: 'TWINT Belastung MAX TEST'},
   {d: '2026-11-27', a: -1234.56, t: 'Lastschrift Beispiel Kartenfirma AG Teststrasse 5 8050 Zürich', ref: 'Z269876543210'},
-  {d: '2026-11-30', a: 90, t: 'TWINT Gutschrift KUNDIN, ERIKA'},
-].map(t => ({d: t.d, a: t.a, t: t.t, acc: 'Privatkonto', ...(t.ref ? {ref: t.ref} : {})}));
+  {d: '2026-11-30', a: 90, t: 'TWINT Gutschrift KUNDIN, ERIKA', tel: '+41790000003'},
+].map(t => ({d: t.d, a: t.a, t: t.t, acc: 'Privatkonto', ...(t.ref ? {ref: t.ref} : {}), ...(t.tel ? {tel: t.tel} : {})}));
 
 if(require.main === module) (async () => {
   const varianten = {
