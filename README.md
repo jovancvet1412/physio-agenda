@@ -23,7 +23,7 @@ Aufs iPhone: als kostenlose **Web-App** über Safari, siehe **[WEBAPP.md](WEBAPP
 - **Konto**: Auszug als PDF (z.B. ZKB-Monatsauszug), CSV oder Excel einlesen, mit Saldo-Kontrolle und Duplikat-Erkennung. Gutschriften werden den offenen Behandlungen zugeordnet:
   - *sicher* (ganzer Name oder gemerkte Zahlerin): ordnet die App selbst zu. Ist keine Behandlung offen, steht sie nicht in der Agenda: Die Zahlung zählt dann als Einnahme dieser Kundin.
   - Lohn, Rückerstattungen und Zinsen erkennt die App selbst als privat.
-  - Nur wo die App unsicher ist, fragt sie: „Ist das eine Zahlung für eine Behandlung?“ Antworten: *Ja, von …* (Vorschlag), *Ja, Kundin wählen* (zuoberst in der Liste: neue Kundin erfassen, Name und Telefon aus der Buchung), *Nein, privat*. Mit „merken“ gilt die Antwort beim nächsten Auszug automatisch.
+  - Nur wo die App unsicher ist, fragt sie: „Ist das eine Zahlung für eine Behandlung?“ Antworten: *Ja, von …* (Vorschlag), *Ja, Kundin wählen* (Fenster mit Namensfeld: Kundin suchen oder einen Namen eintippen und als neue Kundin speichern; vorgeschlagen ist der Name aus der Buchung), *Nein, privat*. Mit „merken“ gilt die Antwort beim nächsten Auszug automatisch.
   - Ausgaben sind ausgeblendet und zählen nicht. Wer eine geschäftliche Ausgabe erfassen will, blendet sie ein (Kategorie, „merken“). Dazu Barausgaben von Hand.
 - **Übersicht**: Einnahmen (Konto und bar), Ausgaben nach Kategorie, Ergebnis pro Monat und Jahr, Rücklage für Steuern und AHV mit eigenem Prozentsatz, Jahresliste als CSV für die Steuererklärung.
 - **Kundinnen** mit Telefon, Stall, üblichem Preis, Pferden und gemerkten Zahlern.

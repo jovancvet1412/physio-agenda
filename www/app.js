@@ -308,15 +308,24 @@ function txEinCard(t){
   let h = '';
   // Vorschlag der App hervorheben, ausser nur der Betrag passt
   if(m.kid) h += knopf('txok', `Ja, von ${esc(kundinName(S, m.kid))}`, [esc(m.grund), m.alloc.length ? 'für ' + postenListe(m.alloc) : ''].filter(Boolean).join(' · '), m.nurBetrag ? 'ja' : 'ja haupt');
-  // Kundin aus der Liste, oder zuoberst eine neue erfassen (Name und Telefon aus der Buchung sind schon eingetragen)
-  const neuL = `＋ Neue Kundin${ab.name ? ': ' + esc(ab.name) : ''} …`;
-  if(S.kundinnen.length) h += `<label class="wahl liste"><b>${m.kid ? 'Ja, von einer anderen Kundin' : 'Ja, Kundin wählen'} …</b>
-    <select data-chg="txkundin" data-id="${t.id}" aria-label="Kundin wählen"><option value="">Kundin wählen …</option><option value="+">${neuL}</option><optgroup label="Kundinnen">${S.kundinnen.slice().sort(sortName).map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</optgroup></select></label>`;
-  else h += knopf('txneuform', 'Ja, als neue Kundin erfassen …', '', 'liste');
+  // Kundin wählen: öffnet ein Fenster mit Namensfeld, der Liste der Kundinnen und „neue Kundin“
+  h += knopf('txwahl', m.kid ? 'Ja, von einer anderen Kundin …' : S.kundinnen.length ? 'Ja, Kundin wählen …' : 'Ja, Kundin erfassen …', '', 'liste');
   h += knopf('txpriv', 'Nein, privat', '', 'nein');
   return `<div class="card tx ein"><div class="kopf"><div class="grow"><div class="wer">${esc(name)}</div><div class="small mut">${art} · ${dmy(t.d)}${ab.rest ? ' · ' + esc(ab.rest) : ''}</div></div><b class="num pos betrag">+${fmtA(t.a)}</b></div>
     <div class="q">Ist das eine Zahlung für eine Behandlung?</div><div class="wahlen">${h}</div>
     ${ab.key ? `<label class="chk"><input type="checkbox" id="merk-${t.id}" checked> Antwort für „${esc(name)}“ merken, nächstes Mal geht es automatisch</label>` : ''}</div>`;
+}
+/* Fenster „Kundin wählen“: oben ein Namensfeld, darunter die passenden Kundinnen.
+   Was nicht in der Liste ist, wird mit einem Tipp als neue Kundin gespeichert. */
+function kundinWahl(t, q){
+  const ab = absender(t.t), nq = norm(q), name = q.trim() || ab.name;
+  const list = S.kundinnen.slice().sort(sortName).filter(k => !nq || norm(k.name).includes(nq));
+  let h = '';
+  if(name && !S.kundinnen.some(k => eqName(k.name, name)))
+    h += `<button class="wahl ja kwneu" data-act="kwneu" data-id="${t.id}"><b>＋ Neue Kundin: ${esc(name)}</b><span>${q.trim() ? 'wird gespeichert und zugeordnet' : 'Name aus der Buchung. Für einen anderen Namen oben tippen.'}</span></button>`;
+  if(list.length) h += `<div class="card list kwl">${list.map(k => `<div><button class="kw" data-act="kwpick" data-id="${t.id}" data-kid="${k.id}">${esc(k.name)}</button></div>`).join('')}</div>`;
+  else if(S.kundinnen.length) h += `<p class="small mut" style="margin:10px 4px">Keine Kundin mit diesem Namen.</p>`;
+  return h;
 }
 function txAusCard(t){
   const key = payeeKey(t.t);
@@ -821,11 +830,16 @@ const ACT = {
   import: () => $('#fImport').click(),
   nochmal: () => { const n = autoZuordnen(S.tx.filter(t => t.st === 'neu')); save(); render(); toast(n ? `${n} Buchungen zugeordnet` : 'Keine weiteren sicheren Zuordnungen gefunden'); },
   txok: el => { const t = findTx(el), m = zuordnen(t, S); if(!m.kid) return; merkeZahler(t, m.kid); zuKundin(t, m.kid, m.alloc); weiter(`Zugeordnet: ${kundinName(S, m.kid)}`); },
-  txneuform: el => { const t = findTx(el); openSheet('Neue Kundin', `<label class="f">Name<input id="nkName" value="${esc(absender(t.t).name)}" autocomplete="off"></label><label class="f">Telefon<input id="nkTel" type="tel" value="${esc(t.tel || '')}"></label>
-      <div class="btns"><button class="btn primary" data-act="txneusave" data-id="${t.id}">Speichern und zuordnen</button></div>`); },
-  txneusave: el => {
-    const t = findTx(el), name = $('#nkName').value.trim(); if(!name) return toast('Bitte einen Namen eingeben.');
-    const k = neueKundin(name, $('#nkTel').value.trim()); merkeZahler(t, k.id); zuKundin(t, k.id); closeSheet(); weiter(`${k.name} gespeichert und zugeordnet`);
+  txwahl: el => { const t = findTx(el), ab = absender(t.t);
+    openSheet('Kundin wählen', `<div class="small mut" style="margin:8px 4px 0">${esc(ab.name || t.t)} · <span class="pos">+${fmtA(t.a)}</span> · ${dmy(t.d)}</div>
+      <label class="f">Name<input id="kwName" type="search" placeholder="Name eingeben oder suchen" autocomplete="off" data-inp="kwsuche" data-id="${t.id}"></label>
+      <div id="kwInhalt" style="margin-top:10px">${kundinWahl(t, '')}</div>`); },
+  kwpick: el => { const t = findTx(el), kid = el.dataset.kid; merkeZahler(t, kid); closeSheet(); zuKundin(t, kid); weiter(`Zugeordnet: ${kundinName(S, kid)}`); },
+  kwneu: el => {
+    const t = findTx(el), ab = absender(t.t), name = ($('#kwName').value.trim() || ab.name).replace(/\s+/g, ' ');
+    if(!name) return toast('Bitte einen Namen eingeben.');
+    // Die Telefonnummer aus TWINT gehört der Person, die bezahlt hat: nur übernehmen, wenn sie die Kundin ist
+    const k = neueKundin(name, eqName(name, ab.name) ? t.tel : ''); merkeZahler(t, k.id); closeSheet(); zuKundin(t, k.id); weiter(`${k.name} gespeichert und zugeordnet`);
   },
   txpriv: el => { const t = findTx(el), box = $('#merk-' + t.id), key = zahlerKey(t.t); if(box && box.checked && key) S.regeln.privatEin[key] = 1; t.st = 'priv'; weiter('Als privat markiert'); },
   ausgaben: () => { U.ausgaben = !U.ausgaben; render(); },
@@ -961,16 +975,18 @@ const CHG = {
     const aEl = row.querySelector('.pA'); if(!aEl.value && k.preis) aEl.value = k.preis;
     const ort = $('#tOrt'); if(ort && !ort.value && k.ort) ort.value = k.ort;
   },
-  txkundin: el => {
-    const t = findTx(el), kid = el.value; if(!kid) return;
-    if(kid === '+'){ el.value = ''; return ACT.txneuform(el); }
-    merkeZahler(t, kid); zuKundin(t, kid); weiter(`Zugeordnet: ${kundinName(S, kid)}`);
-  },
 };
 const INP = {
   tanzahl: el => { D._anzahl = el.value; const i = $('#tSerieInfo'); if(i) i.textContent = serieInfo(); },
   ksuche: el => { const q = norm(el.value); $$('.krow').forEach(r => r.style.display = !q || r.dataset.s.includes(q) ? '' : 'none'); },
+  kwsuche: el => { const t = findTx(el); if(t) $('#kwInhalt').innerHTML = kundinWahl(t, el.value); },
 };
+// Im Namensfeld mit Eingabe bestätigen: eine einzige passende Kundin wählen, sonst den Namen als neue Kundin speichern
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Enter' || !e.target.matches || !e.target.matches('#kwName')) return;
+  e.preventDefault(); const kw = $$('#kwInhalt .kw'), neu = $('#kwInhalt .kwneu');
+  if(kw.length === 1) kw[0].click(); else if(neu && e.target.value.trim()) neu.click();
+});
 document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if(!el) return; const f = ACT[el.dataset.act]; if(f){ e.preventDefault(); f(el, e); } });
 document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if(el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el, e); });
 document.addEventListener('input', e => { const el = e.target.closest('[data-inp]'); if(el && INP[el.dataset.inp]) INP[el.dataset.inp](el, e); });

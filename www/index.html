@@ -156,8 +156,12 @@ h2:first-child{ margin-top:4px; }
 .wahl.liste{ background:var(--blaugrau-bg); border-left-color:var(--blaugrau); }
 .wahl.nein{ background:var(--nein-bg); border-left-color:var(--nein); }
 .wahl:active{ filter:brightness(.96); }
-/* unsichtbar über dem ganzen Knopf, auch über dem Rand */
-.wahl select{ position:absolute; top:-1px; right:-1px; bottom:-1px; left:-4px; width:calc(100% + 5px); height:calc(100% + 2px); opacity:0; cursor:pointer; font-size:16px; }
+/* Fenster „Kundin wählen“ */
+.kwl{ margin-top:10px; padding:2px 14px; }
+.kwl > div{ padding:0; }
+.kw{ display:block; width:100%; text-align:left; border:0; background:none; padding:11px 22px 11px 0; font-size:16px; position:relative; cursor:pointer; }
+.kw::after{ content:'›'; position:absolute; right:0; top:50%; transform:translateY(-54%); font-size:20px; color:var(--mut); }
+.kw:active{ color:var(--acc); }
 .chk{ display:flex; align-items:center; gap:6px; font-size:14px; color:var(--mut); margin-top:8px; }
 .chk input{ width:18px; height:18px; }
 details.card summary{ font-weight:600; cursor:pointer; }
