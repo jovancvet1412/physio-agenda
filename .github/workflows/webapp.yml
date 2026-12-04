@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.versuch1.outputs.page_url || steps.versuch2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
 
@@ -51,9 +51,21 @@ jobs:
         with:
           path: _site
 
+      # GitHub findet das eben hochgeladene Paket manchmal nicht gleich („No artifacts named github-pages“).
+      # Dann nach einer halben Minute ein zweites Mal versuchen.
       - name: Veröffentlichen
-        id: deployment
+        id: versuch1
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Warten vor dem zweiten Versuch
+        if: steps.versuch1.outcome == 'failure'
+        run: sleep 30
+
+      - name: Veröffentlichen (zweiter Versuch)
+        id: versuch2
+        if: steps.versuch1.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       - name: Adresse
-        run: echo "Die App ist unter ${{ steps.deployment.outputs.page_url }} erreichbar." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Die App ist unter ${{ steps.versuch1.outputs.page_url || steps.versuch2.outputs.page_url }} erreichbar." >> "$GITHUB_STEP_SUMMARY"
