@@ -8,7 +8,7 @@ Mit dem Abgleich sieht Alin auf dem iPhone und auf dem Mac dieselben Termine, Ku
 
 Solange in `www/abgleich-konfig.js` kein Firebase-Projekt eingetragen ist, zeigt die App den Abgleich nicht an.
 
-**Eingerichtet am 4.12.2026:** Firebase-Projekt `physio-agenda` (Gratis-Tarif Spark), Firestore `(default)` in europe-west6 (Zürich), Regeln wie unten, Web-App „Physio-Agenda“. Der Schlüssel ist beschränkt auf die Website `https://jovancvet1412.github.io/*` und die Cloud Firestore API. Darum geht der echte Abgleich nur von der veröffentlichten Website aus, nicht von einer lokalen Kopie. Lokal testet `node test/abgleich.test.js` mit dem nachgebauten Firestore.
+**Eingerichtet am 4.12.2026:** Firebase-Projekt `physio-agenda` (Gratis-Tarif Spark), Firestore `(default)` in europe-west6 (Zürich), Regeln wie unten, Web-App „Physio-Agenda“. Der Schlüssel ist beschränkt auf die Website `https://jovancvet1412.github.io/*` und die Cloud Firestore API. Lokal testet `node test/abgleich.test.js` mit dem nachgebauten Firestore.
 
 ## Einmal einrichten (Firebase, etwa 10 Minuten)
 
@@ -51,12 +51,12 @@ Das macht einmal die Person, die die App betreut, nicht Alin. Es braucht ein Goo
 
 **Sind diese Werte geheim?** Nein. Sie sagen nur, wohin die App die Daten schickt. Firebase ist dafür gemacht, dass sie im Programmcode einer Webseite stehen. Schutz geben die Regeln und die Verschlüsselung. GitHub meldet den `apiKey` eventuell als „Secret“. Diese Meldung kann man mit „Used in tests / false positive“ schliessen.
 
-**Empfohlen, aber freiwillig:** Den Schlüssel auf die eigene Webseite beschränken. In der **Google Cloud Console** (console.cloud.google.com, dasselbe Projekt wählen) › **APIs & Dienste › Anmeldedaten** › den Schlüssel „Browser key (auto created by Firebase)“ öffnen:
+**Freiwillig:** Den Schlüssel auf die eigene Webseite beschränken. In der **Google Cloud Console** (console.cloud.google.com, dasselbe Projekt wählen) › **APIs & Dienste › Anmeldedaten** › den Schlüssel „Browser key (auto created by Firebase)“ öffnen:
 
 - **Anwendungseinschränkungen:** Websites, `https://jovancvet1412.github.io/*` eintragen.
 - **API-Einschränkungen:** nur **Cloud Firestore API**.
 
-Danach geht der Abgleich nur noch von dieser Webseite aus.
+Das schadet nicht, schützt den Abgleich aber nicht: Firestore prüft den Schlüssel bei diesen Anfragen gar nicht (getestet am 4.12.2026, auch ein erfundener Schlüssel geht durch). Es hilft nur, falls später andere Firebase-Dienste dazukommen. Den Abgleich schützen die Regeln, der schwer erratbare Raum-Name und die Verschlüsselung.
 
 ## So benutzt Alin den Abgleich
 
@@ -84,7 +84,7 @@ Die Meldung steht unter dem Abgleich in den Einstellungen. Klappt der Abgleich z
 | Meldung | Bedeutung |
 |---|---|
 | Kein Internet. Der Abgleich holt das nach. | Nichts zu tun. |
-| Zugriff verweigert. Sind die Firestore-Regeln eingetragen? | Schritt 4 nochmals machen, „Veröffentlichen“ nicht vergessen. Oder der Schlüssel ist auf eine andere Webseite beschränkt. |
+| Zugriff verweigert. Sind die Firestore-Regeln eingetragen? | Schritt 4 nochmals machen, „Veröffentlichen“ nicht vergessen. |
 | Die Firestore-Datenbank wurde nicht gefunden. | Schritt 3 fehlt, oder die `projectId` in `abgleich-konfig.js` stimmt nicht. |
 | Das Tageslimit von Firebase ist erreicht. | Kommt bei normalem Gebrauch nicht vor. Am nächsten Tag geht es weiter. |
 | Unter diesem Code ist nichts gespeichert. | Der Code stimmt nicht, oder auf dem ersten Gerät ist der Abgleich nicht eingeschaltet. |
