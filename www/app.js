@@ -629,7 +629,9 @@ function einstForm(){
       ? 'Die App legt jeden Tag eine Kopie ab: Dateien › Auf meinem iPhone › Physio-Agenda › Sicherungen (die letzten 30 Tage, im iCloud-Backup des iPhones enthalten). Falls das iPhone verloren geht, hilft nur eine Sicherung ausserhalb: Tippe auf „Sicherung speichern“ und wähle „In Dateien sichern“ › iCloud Drive.'
       : `Die Daten liegen nur auf diesem Gerät, in dieser App. Wird sie gelöscht, sind die Daten weg. Speichere darum regelmässig eine Sicherung${Web.ios ? ': „Sicherung speichern“ und dann „In Dateien sichern“ › iCloud Drive.' : ', z.B. in iCloud Drive.'}`}${S.sicherung ? ` Letzte Sicherung: ${dmy(S.sicherung)}.` : ''}</p>
     <div class="btns"><button class="btn" data-act="backup">Sicherung speichern</button><button class="btn" data-act="restore">Sicherung laden</button></div>
-    <h2>Daten</h2><div class="btns"><button class="btn" data-act="demo">Beispieldaten laden</button><button class="btn danger" data-act="wipe">Alle Daten löschen</button></div>`;
+    <h2>Daten</h2><div class="btns"><button class="btn" data-act="demo">Beispieldaten laden</button><button class="btn danger" data-act="wipe">Alle Daten löschen</button></div>
+    <h2>Hilfe</h2><p class="small mut" style="margin:0 4px">Physio-Agenda, Version 0.5. Die Anleitung beschreibt alle Funktionen.</p>
+    <div class="btns"><a class="btn" style="text-decoration:none" href="https://github.com/jovancvet1412/physio-agenda/blob/main/WEBAPP.md#was-die-app-kann" target="_blank" rel="noopener">Anleitung öffnen</a></div>`;
 }
 
 /* =================== Import =================== */

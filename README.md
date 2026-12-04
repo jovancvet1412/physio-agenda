@@ -8,7 +8,7 @@ Alle Daten liegen auf dem Gerät (`localStorage`). Es gibt kein Konto und kein C
 
 `www/index.html` im Browser öffnen und unter Agenda auf **Beispieldaten ansehen** tippen. Danach im Tab **Konto** den **Beispiel-Auszug** einlesen. Alle Namen und Beträge im Beispiel sind erfunden.
 
-Aufs iPhone: als kostenlose **Web-App** über Safari, siehe **[WEBAPP.md](WEBAPP.md)**. Eine echte iPhone-App über TestFlight ist vorbereitet, aber nicht im Einsatz: **[IPHONE.md](IPHONE.md)**.
+Aufs iPhone: als kostenlose **Web-App** über Safari, siehe **[WEBAPP.md](WEBAPP.md)**. Dort steht auch die **Anleitung mit allen Funktionen** ([Was die App kann](WEBAPP.md#was-die-app-kann)). Eine echte iPhone-App über TestFlight ist vorbereitet, aber nicht im Einsatz: **[IPHONE.md](IPHONE.md)**.
 
 ## Was die App kann (Version 0.5)
 
